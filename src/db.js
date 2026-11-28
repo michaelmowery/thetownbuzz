@@ -119,6 +119,23 @@ CREATE TABLE IF NOT EXISTS latest_push (
   data     TEXT NOT NULL,
   at       INTEGER NOT NULL
 );
+-- People who sign in to the admin with their own email and password (admin or editor).
+-- The main admin password (ADMIN_PASSWORD / Admin settings) still works beside these.
+CREATE TABLE IF NOT EXISTS admin_users (
+  id            INTEGER PRIMARY KEY,
+  email         TEXT NOT NULL UNIQUE,   -- lowercased
+  name          TEXT NOT NULL DEFAULT '',
+  role          TEXT NOT NULL,          -- admin | editor
+  towns         TEXT NOT NULL DEFAULT '[]', -- JSON town ids (editors)
+  pw_salt       TEXT,
+  pw_hash       TEXT,                   -- scrypt; null until the setup link is used
+  stamp         TEXT NOT NULL,          -- in every session cookie; changing it signs the person out
+  setup_hash    TEXT,                   -- sha256 of the one-time setup link's token
+  setup_expires INTEGER,
+  created_at    INTEGER NOT NULL,
+  created_by    TEXT,
+  last_login    INTEGER
+);
 `;
 
 export function openDb(file) {

@@ -9,7 +9,12 @@
 // signed with a key made from the password (plus a "sign out everywhere" epoch), so
 // it survives deploys and changing the password signs everyone else out.
 // CSRF: the cookie is SameSite=Strict and every change is a JSON POST.
+//
+// People (src/people.js) can also sign in with their own email and password, as an
+// admin (everything) or an editor (only their towns). Every admin route says whether
+// an editor may use it (EDITOR_ROUTES); anything not listed there is admins only.
 import crypto from 'node:crypto';
+import { createPeople, normalizePerson, publicPerson, MIN_PERSON_PASSWORD } from './people.js';
 import { adapterCatalog, itemSourcesOf, nearbyRoutes, testSource } from './adapters.js';
 import { exportTown, loadTowns, normalizeSource, normalizeTown, starterSources } from './towns.js';
 import { sourceHealth, townColor, FEED_NAMES } from './health.js';
@@ -26,6 +31,23 @@ const COOKIE = 'buzz_admin';
 const SESSION_DAYS = 14;
 const PASSWORD_KEY = 'admin_password';      // { salt, hash, envCheck, at } once changed in the admin
 const EPOCH_KEY = 'admin_session_epoch';    // changes when someone signs out every other device
+const PEOPLE_SECRET_KEY = 'admin_people_secret'; // signs people's session cookies
+
+// What an editor may do. 'any': no town involved (the answer is cut to their towns where
+// it lists towns). 'town': only for one of their towns (?town= on a GET, body.town on a
+// POST, or body.town.id for saving a town). Every other route is admins only.
+const EDITOR_ROUTES = {
+  'GET /me': 'any', 'GET /adapters': 'any', 'GET /resource-from-url': 'any', 'GET /notice': 'any',
+  'GET /towns': 'any', 'GET /health': 'any', 'GET /all-resources': 'any',
+  'GET /resources': 'town', 'GET /resources/export': 'town', 'GET /export': 'town',
+  'POST /my-password': 'any',
+  'POST /town': 'town', 'POST /source': 'town', 'POST /source/cdot-auto': 'town', 'POST /source/from-claude': 'town',
+  'POST /source/nearby-routes': 'town', 'POST /source/test': 'town', 'POST /source/toggle': 'town', 'POST /source/delete': 'town',
+  'POST /source/move': 'town', 'POST /source/run': 'town',
+  'POST /resource': 'town', 'POST /resources/import': 'town', 'POST /resource/delete': 'town', 'POST /resource/order': 'town',
+  'POST /resource/checked': 'town',
+};
+export const editorRoutes = () => ({ ...EDITOR_ROUTES });
 export const MIN_PASSWORD = 10;
 const scrypt = (pw, salt) => crypto.scryptSync(String(pw), Buffer.from(salt, 'base64'), 32);
 const sameBytes = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
@@ -56,18 +78,49 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
     return sameBytes(crypto.createHash('sha256').update(String(given)).digest(), crypto.createHash('sha256').update(password).digest());
   }
 
-  const sign = (exp) => crypto.createHmac('sha256', key).update(String(exp)).digest('base64url');
-  const token = () => { const exp = Date.now() + SESSION_DAYS * 86400e3; return `${exp}.${sign(exp)}`; };
-  function signedIn(req) {
-    if (!enabled) return false;
-    const m = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
-    if (!m) return false;
-    const [exp, mac] = m[1].split('.');
-    if (!exp || !mac || Number(exp) < Date.now()) return false;
-    const want = Buffer.from(sign(exp));
-    const got = Buffer.from(mac);
-    return want.length === got.length && crypto.timingSafeEqual(want, got);
+  const people = createPeople(db);
+  // People's cookies are signed with their own key (a random secret kept in meta, plus
+  // the "sign out everywhere" epoch), so changing the main password doesn't sign them out.
+  let peopleKey = null;
+  function rekeyPeople() {
+    if (!enabled) return;
+    let secret = db.getMeta(PEOPLE_SECRET_KEY);
+    if (!secret) { secret = crypto.randomBytes(32).toString('base64url'); db.setMeta(PEOPLE_SECRET_KEY, secret); }
+    peopleKey = crypto.createHash('sha256').update(`buzz-people:${secret}:${db.getMeta(EPOCH_KEY) || ''}`).digest();
   }
+  rekeyPeople();
+
+  const sign = (exp) => crypto.createHmac('sha256', key).update(String(exp)).digest('base64url');
+  const signPerson = (id, exp, stamp) => crypto.createHmac('sha256', peopleKey).update(`p${id}.${exp}.${stamp}`).digest('base64url');
+  // Owner (main password): "<exp>.<mac>". A person: "p<id>.<exp>.<mac>", where the mac
+  // covers their stamp, so a new password or removing them ends their sessions.
+  const token = (person = null) => {
+    const exp = Date.now() + SESSION_DAYS * 86400e3;
+    return person ? `p${person.id}.${exp}.${signPerson(person.id, exp, person.stamp)}` : `${exp}.${sign(exp)}`;
+  };
+  const OWNER = Object.freeze({ kind: 'owner', role: 'admin', name: 'Main admin password', email: '', towns: [] });
+  /** Who is signed in: OWNER, a person { kind: 'person', id, role, name, email, towns }, or null. */
+  function signedIn(req) {
+    if (!enabled) return null;
+    const m = String(req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
+    if (!m) return null;
+    const parts = m[1].split('.');
+    const same = (a, b) => { const x = Buffer.from(a); const y = Buffer.from(b); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+    if (parts.length === 2) {
+      const [exp, mac] = parts;
+      if (!exp || !mac || Number(exp) < Date.now()) return null;
+      return same(sign(exp), mac) ? OWNER : null;
+    }
+    if (parts.length !== 3 || !/^p\d+$/.test(parts[0])) return null;
+    const [pid, exp, mac] = parts;
+    if (!mac || Number(exp) < Date.now()) return null;
+    const p = people.get(pid.slice(1));
+    if (!p || !p.hasPassword || !same(signPerson(p.id, exp, p.stamp), mac)) return null;
+    return { kind: 'person', id: p.id, role: p.role, name: p.name, email: p.email, towns: p.role === 'editor' ? p.towns : [] };
+  }
+  const isAdmin = (who) => who?.role === 'admin';
+  /** Can this person work on this town? Admins: every town. Editors: their own. */
+  const canTown = (who, id) => isAdmin(who) || (typeof id === 'string' && who?.towns.includes(id));
 
   // Login throttle: 8 wrong passwords per address per 15 minutes, 50 overall.
   const fails = new Map();
@@ -152,7 +205,8 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
     if (!enabled) return { status: 404, body: { ok: false, error: 'Not found' } };
     const route = `${req.method} ${url.pathname.slice('/api/admin'.length)}`;
     const secure = req.headers['x-forwarded-proto'] === 'https' || !/^(localhost|[\w-]+\.localhost|127\.0\.0\.1)(:\d+)?$/.test(String(req.headers.host || ''));
-    const signInCookie = () => ({ 'Set-Cookie': `${COOKIE}=${token()}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${secure ? '; Secure' : ''}` });
+    const signInCookie = (person = null) => ({ 'Set-Cookie': `${COOKIE}=${token(person)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${secure ? '; Secure' : ''}` });
+    const setupUrl = (tok) => `${secure ? 'https' : 'http'}://${String(req.headers.host || '')}/admin#setup=${tok}`;
 
     if (req.method === 'POST') {
       if (!String(req.headers['content-type'] || '').startsWith('application/json')) return bad('Use application/json', 415);
@@ -164,21 +218,57 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
       const ip = ipOf(req);
       if (throttled(ip)) return bad('Too many tries. Wait 15 minutes.', 429);
       const body = await readBody();
-      if (!checkPassword(String(body.password || ''))) { failed(ip); return bad('Wrong password', 401); }
+      const given = String(body.password || '').slice(0, 200);
+      const email = String(body.email || '').trim();
+      if (email) {
+        // A person's own sign-in. Same answer for an unknown email and a wrong password.
+        const p = people.byEmail(email);
+        if (!people.checkPassword(p, given)) { failed(ip); return bad('Wrong email or password', 401); }
+        fails.delete(ip);
+        people.touchLogin(p.id);
+        log.info?.(`admin: ${p.name} <${p.email}> signed in`);
+        return { ...ok(), headers: signInCookie(p) };
+      }
+      if (!checkPassword(given)) { failed(ip); return bad('Wrong password', 401); }
       fails.delete(ip);
       return { ...ok(), headers: signInCookie() };
+    }
+    // A setup link (#setup=<token>): GET shows whose it is, POST sets their password and signs them in.
+    if (route === 'GET /setup' || route === 'POST /setup') {
+      const ip = ipOf(req);
+      if (throttled(ip)) return bad('Too many tries. Wait 15 minutes.', 429);
+      const body = req.method === 'POST' ? await readBody() : {};
+      const p = people.bySetupToken(req.method === 'POST' ? body.token : url.searchParams.get('token'));
+      if (!p) { failed(ip); return bad('This setup link has expired or was already used. Ask for a new one.', 404); }
+      if (req.method === 'GET') return ok({ person: { name: p.name, email: p.email, role: p.role }, minLength: MIN_PERSON_PASSWORD });
+      const next = String(body.password || '');
+      if (next.length < MIN_PERSON_PASSWORD) return bad(`Use at least ${MIN_PERSON_PASSWORD} characters.`);
+      if (next.length > 200) return bad('Use 200 characters or fewer.');
+      const done = people.setPassword(p.id, next);
+      people.touchLogin(p.id);
+      log.info?.(`admin: ${p.name} <${p.email}> set their password with a setup link`);
+      return { ...ok({ email: p.email }), headers: signInCookie(done) };
     }
     if (route === 'POST /logout') {
       return { ...ok(), headers: { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? '; Secure' : ''}` } };
     }
-    if (!signedIn(req)) return bad('Sign in first', 401);
+    const who = signedIn(req);
+    if (!who) return bad('Sign in first', 401);
+    // Editors: only the routes listed in EDITOR_ROUTES, and only for their towns.
+    const editorRule = isAdmin(who) ? null : EDITOR_ROUTES[route];
+    if (!isAdmin(who) && !editorRule) return bad('Only admins can do that.', 403);
+    if (editorRule === 'town' && req.method === 'GET' && !canTown(who, url.searchParams.get('town'))) return bad("That town isn't one of yours.", 403);
+    const mine = (list, idOf = (x) => x.id) => (isAdmin(who) ? list : list.filter((x) => canTown(who, idOf(x))));
 
     switch (route) {
       case 'GET /me':
-        return ok();
+        return ok({ me: { kind: who.kind, role: who.role, name: who.name, email: who.email, towns: who.towns } });
+      case 'GET /people':
+        return ok({ people: people.list().map((p) => publicPerson(p)), towns: towns().map((t) => ({ id: t.id, name: t.name, state: t.state || '' })),
+          me: who.kind === 'person' ? who.id : null });
       case 'GET /server-settings':
         return ok({
-          password: { source: stored ? 'admin' : 'env', changedAt: stored?.at || null, minLength: MIN_PASSWORD },
+          password: { source: stored ? 'admin' : 'env', changedAt: stored?.at || null, minLength: MIN_PASSWORD, canChange: who.kind === 'owner' },
           groups: serverSettings(env, serverInfo()),
           size: (() => { try { return siteSize(); } catch (e) { log.warn?.(`site size failed: ${e.message}`); return null; } })(),
         });
@@ -212,9 +302,9 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
       case 'GET /adapters':
         return ok({ adapters: adapterCatalog() });
       case 'GET /towns':
-        return ok({ towns: towns() });
+        return ok({ towns: mine(towns()) });
       case 'GET /health':
-        return ok({ towns: healthBoard(), feeds: FEED_NAMES, now: Date.now() });
+        return ok({ towns: mine(healthBoard()), feeds: FEED_NAMES, now: Date.now() });
       case 'GET /resources': {
         const t = findTown(url.searchParams.get('town'));
         if (!t) return bad('No such town', 404);
@@ -223,11 +313,11 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
       }
       case 'GET /all-resources':
         return ok({
-          towns: towns().map((t) => ({ id: t.id, name: t.name, state: t.state || '', status: t.status, url: townUrl(t) })),
-          categories: RESOURCE_CATEGORIES, staleDays: STALE_DAYS, resources: withSponsorState(db.listResources(null)),
+          towns: mine(towns()).map((t) => ({ id: t.id, name: t.name, state: t.state || '', status: t.status, url: townUrl(t) })),
+          categories: RESOURCE_CATEGORIES, staleDays: STALE_DAYS, resources: withSponsorState(mine(db.listResources(null), (r) => r.townId)),
         });
       case 'GET /resources/export': {
-        const id = url.searchParams.get('town') || '';
+        const id = url.searchParams.get('town') || ''; // editors always name one of their towns (checked above)
         if (id && !findTown(id)) return bad('No such town', 404);
         const day = new Date().toISOString().slice(0, 10);
         return { status: 200, body: resourcesToCsv(db.listResources(id || null)), type: 'text/csv; charset=utf-8',
@@ -242,10 +332,61 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
 
     if (req.method !== 'POST') return bad('Not found', 404);
     const body = await readBody();
+    if (editorRule === 'town') {
+      const id = route === 'POST /town' ? body.town?.id : body.town;
+      if (route === 'POST /town' && body.create) return bad('Only admins can add towns.', 403);
+      if (!canTown(who, id)) return bad("That town isn't one of yours.", 403);
+      if (route === 'POST /source/move' && !canTown(who, body.to)) return bad("You can only move or copy sources to your own towns.", 403);
+      if (route === 'POST /resources/import') body.only = true; // rows for other towns are skipped
+    }
+    if (who.kind === 'person') log.info?.(`admin: ${who.name} <${who.email}>: ${route}`);
+
+    // Your own password, for people (the main admin password has its own page section).
+    if (route === 'POST /my-password') {
+      if (who.kind !== 'person') return bad('Change the main admin password in its own section.');
+      const ip = ipOf(req);
+      if (throttled(ip)) return bad('Too many tries. Wait 15 minutes.', 429);
+      const p = people.get(who.id);
+      if (!people.checkPassword(p, String(body.current || ''))) { failed(ip); return bad('Your current password is wrong.', 401); }
+      const next = String(body.next || '');
+      if (next.length < MIN_PERSON_PASSWORD) return bad(`Use at least ${MIN_PERSON_PASSWORD} characters.`);
+      if (next.length > 200) return bad('Use 200 characters or fewer.');
+      if (people.checkPassword(p, next)) return bad('That is the password you have now. Pick a new one.');
+      return { ...ok(), headers: signInCookie(people.setPassword(p.id, next)) };
+    }
+
+    // People: add, edit, new setup link, remove (admins only).
+    if (route === 'POST /people') {
+      const all = people.list();
+      const { person, error } = normalizePerson(body.person, { townIds: towns().map((t) => t.id), existing: all });
+      if (error) return bad(error);
+      if (person.id && !all.some((p) => p.id === person.id)) return bad('No such person', 404);
+      if (person.id && who.kind === 'person' && person.id === who.id && person.role !== 'admin') return bad("You can't take away your own admin role. Ask another admin.");
+      const saved = people.save(person, who.name);
+      log.info?.(`admin: ${who.name} ${person.id ? 'updated' : 'added'} ${saved.role} ${saved.email}`);
+      const setup = person.id ? null : setupUrl(people.newSetupToken(saved.id));
+      return ok({ person: publicPerson(people.get(saved.id)), setupUrl: setup });
+    }
+    if (route === 'POST /people/link') {
+      const p = people.get(body.id);
+      if (!p) return bad('No such person', 404);
+      const link = setupUrl(people.newSetupToken(p.id));
+      log.info?.(`admin: ${who.name} made a new setup link for ${p.email}`);
+      return ok({ person: publicPerson(people.get(p.id)), setupUrl: link });
+    }
+    if (route === 'POST /people/delete') {
+      const p = people.get(body.id);
+      if (!p) return bad('No such person', 404);
+      if (who.kind === 'person' && p.id === who.id) return bad("You can't remove yourself. Ask another admin.");
+      people.remove(p.id);
+      log.info?.(`admin: ${who.name} removed ${p.email}`);
+      return ok();
+    }
 
     // Admin settings: the password and signing out other devices. Each answers with a
     // fresh cookie for this browser, since the old ones stop working.
     if (route === 'POST /password' || route === 'POST /password/use-env') {
+      if (who.kind !== 'owner') return bad('Sign in with the main admin password to change it.', 403);
       const ip = ipOf(req);
       if (throttled(ip)) return bad('Too many tries. Wait 15 minutes.', 429);
       if (!checkPassword(String(body.current || ''))) { failed(ip); return bad('Your current password is wrong.', 401); }
@@ -270,8 +411,9 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
     if (route === 'POST /sign-out-others') {
       db.setMeta(EPOCH_KEY, crypto.randomBytes(9).toString('base64url'));
       rekey();
+      rekeyPeople();
       log.info?.('admin: signed out every other device');
-      return { ...ok(), headers: signInCookie() };
+      return { ...ok(), headers: signInCookie(who.kind === 'person' ? people.get(who.id) : null) };
     }
 
     const all = towns();
