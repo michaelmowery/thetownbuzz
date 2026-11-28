@@ -247,3 +247,11 @@ span.err { color: var(--red); }
 .pick-box .row { gap: .5rem; flex-wrap: wrap; }
 /* Locked fields that hold a value show it in normal ink, so filled-in values don't look like grey hints. */
 input.locked:not(:placeholder-shown) { color: var(--ink) !important; opacity: 1; }
+
+/* People */
+.town-checks { border: 1px solid var(--line); border-radius: var(--radius); padding: .5rem .75rem; margin: 0 0 .75rem; display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; }
+.town-checks legend { font-weight: 600; padding: 0 .25rem; }
+.town-checks .check { display: inline-flex; align-items: center; gap: .3rem; font-weight: 400; margin: 0; }
+.setup-link input { min-width: 0; flex: 1 1 16rem; font-family: ui-monospace, monospace; font-size: .85rem; }
+.people-list .row { gap: .4rem; }
+#who { margin-left: .25rem; color: rgba(255,255,255,.8); }

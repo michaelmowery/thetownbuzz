@@ -12,9 +12,11 @@
   <header class="top">
     <a class="top-brand" href="/admin">Buzz admin</a>
     <nav class="top-nav" id="nav" hidden>
-      <a href="#towns" data-nav="towns">All towns</a>
-      <a href="#admin-settings" data-nav="admin-settings">Admin settings</a>
-      <a href="/admin/analytics" target="_blank" rel="noopener">Analytics ↗</a>
+      <a href="#towns" data-nav="towns" data-admin-only>All towns</a>
+      <a href="#people" data-nav="people" data-admin-only>People</a>
+      <a href="#admin-settings" data-nav="admin-settings" id="nav-settings">Admin settings</a>
+      <a href="/admin/analytics" target="_blank" rel="noopener" data-admin-only>Analytics ↗</a>
+      <span class="muted small" id="who"></span>
       <button type="button" class="link" id="logout">Sign out</button>
     </nav>
   </header>
@@ -23,9 +25,23 @@
     <section id="login" class="card narrow" hidden>
       <h1>Sign in</h1>
       <form id="login-form">
-        <label>Admin password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+        <label>Email <span class="help">Leave empty to use the main admin password.</span>
+          <input type="email" name="email" autocomplete="username" autofocus></label>
+        <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
         <button type="submit">Sign in</button>
         <p class="error" id="login-error" role="alert"></p>
+      </form>
+    </section>
+    <section id="setup" class="card narrow" hidden>
+      <h1>Set your password</h1>
+      <p id="setup-who" class="muted"></p>
+      <form id="setup-form">
+        <input type="email" name="email" autocomplete="username" hidden>
+        <label>New password <span class="help" id="setup-min"></span>
+          <input type="password" name="password" autocomplete="new-password" required></label>
+        <label>New password again <input type="password" name="again" autocomplete="new-password" required></label>
+        <button type="submit">Save and sign in</button>
+        <p class="error" id="setup-error" role="alert"></p>
       </form>
     </section>
     <section id="view"></section>

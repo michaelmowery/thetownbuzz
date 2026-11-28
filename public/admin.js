@@ -47,8 +47,13 @@ async function getAdapters() {
 }
 
 // ---------- sign-in ----------
+// ME: who is signed in ({ kind: owner|person, role: admin|editor, name, email, towns }).
+// Editors only see their towns; the server enforces it, this just hides what they can't use.
+let ME = null;
+const isAdmin = () => ME?.role === 'admin';
 function showLogin() {
   $('#login').hidden = false;
+  $('#setup').hidden = true;
   $('#nav').hidden = true;
   view.replaceChildren();
 }
@@ -56,13 +61,52 @@ $('#login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   $('#login-error').textContent = '';
   try {
-    await api('/login', { password: e.target.password.value });
+    await api('/login', { email: e.target.email.value.trim(), password: e.target.password.value });
     e.target.reset();
     $('#login').hidden = true;
     route();
   } catch (err) { $('#login-error').textContent = err.message; }
 });
-$('#logout').addEventListener('click', async () => { await api('/logout', {}).catch(() => {}); showLogin(); });
+$('#logout').addEventListener('click', async () => { await api('/logout', {}).catch(() => {}); ME = null; showLogin(); });
+
+// A setup link (#setup=<token>) from an admin: pick a password, then you're signed in.
+async function setupPage(token) {
+  $('#login').hidden = true;
+  $('#nav').hidden = true;
+  view.replaceChildren();
+  const box = $('#setup');
+  const f = $('#setup-form');
+  const err = $('#setup-error');
+  box.hidden = false;
+  err.textContent = '';
+  try {
+    const r = await fetch(`/api/admin/setup?token=${encodeURIComponent(token)}`, { credentials: 'same-origin' }).then((x) => x.json());
+    if (!r.ok) throw new Error(r.error || 'This setup link did not work.');
+    $('#setup-who').textContent = `${r.person.name} (${r.person.email}), ${r.person.role === 'admin' ? 'admin' : 'editor'}. Pick a password for signing in to the admin.`;
+    $('#setup-min').textContent = `At least ${r.minLength} characters.`;
+    f.password.minLength = r.minLength;
+    f.email.value = r.person.email; // lets a password manager save it under the right email
+    f.hidden = false;
+  } catch (x) {
+    $('#setup-who').textContent = '';
+    f.hidden = true;
+    err.textContent = x.message;
+    box.append(err);
+    return;
+  }
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    if (f.password.value !== f.again.value) { err.textContent = "The two passwords don't match."; return; }
+    try {
+      await api('/setup', { token, password: f.password.value });
+      f.reset();
+      box.hidden = true;
+      history.replaceState(null, '', '/admin#feeds');
+      route();
+    } catch (x) { err.textContent = x.message; }
+  };
+}
 
 // ---------- town bar ----------
 // Pick a town once at the top (like the public site's town picker); Feeds, Resources
@@ -122,7 +166,7 @@ function townPicker(towns, current, onPick) {
   const menu = h('div', { class: 'town-menu', id: 'town-menu', role: 'menu', hidden: true },
     h('p', { class: 'town-menu-title' }, 'Choose a town'), search,
     h('div', { class: 'town-groups' }, ...groups), none,
-    h('a', { href: '#towns', class: 'town-all', onclick: () => setMenu(false) }, 'All towns · Add a town'));
+    isAdmin() ? h('a', { href: '#towns', class: 'town-all', onclick: () => setMenu(false) }, 'All towns · Add a town') : null);
   const picker = h('button', { type: 'button', class: 'town-picker', 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': 'town-menu',
     onclick: () => setMenu(menu.hidden) },
   h('span', {}, townLabel(towns.find((t) => t.id === current) || { name: 'Pick a town' })),
@@ -163,14 +207,22 @@ async function route() {
   clearInterval(timer);
   townsCache = null; // names, status and new towns show up right away
   const [path, query = ''] = (location.hash.slice(1) || 'feeds').split('?');
+  if (path.startsWith('setup=')) { await setupPage(path.slice(6)); return; }
   const [page, a, b] = path.split('/').map(decodeURIComponent);
   try {
-    await api('/me');
+    ME = (await api('/me')).me;
   } catch { return; }
   $('#login').hidden = true;
+  $('#setup').hidden = true;
   $('#nav').hidden = false;
+  document.querySelectorAll('[data-admin-only]').forEach((n) => { n.hidden = !isAdmin(); });
+  $('#nav-settings').textContent = isAdmin() ? 'Admin settings' : 'My account';
+  $('#who').textContent = ME.kind === 'person' ? `${ME.name} · ${ME.role === 'admin' ? 'Admin' : 'Editor'}` : '';
   document.querySelectorAll('[data-nav]').forEach((n) => n.toggleAttribute('aria-current',
-    (n.dataset.nav === 'towns' && /^(towns|new-town)$/.test(page)) || (n.dataset.nav === 'admin-settings' && page === 'admin-settings')));
+    (n.dataset.nav === 'towns' && /^(towns|new-town)$/.test(page)) || (n.dataset.nav === 'admin-settings' && page === 'admin-settings')
+    || (n.dataset.nav === 'people' && page === 'people')));
+  // Editors: pages for the whole admin send them back to their town.
+  if (!isAdmin() && /^(towns|new-town|people)$/.test(page)) { location.replace('#feeds'); return; }
   try {
     if (page === 'health') { location.replace(`#feeds${query ? `?${query}` : ''}`); return; } // old bookmarks
     // Town pages: work out the town, draw the page, then put the town bar on top.
@@ -183,7 +235,8 @@ async function route() {
       await healthPage();
       timer = setInterval(() => healthPage(true).catch(() => {}), 30e3);
     } else if (page === 'towns') await townsPage();
-    else if (page === 'admin-settings') await adminSettingsPage();
+    else if (page === 'admin-settings') await (isAdmin() ? adminSettingsPage() : myAccountPage());
+    else if (page === 'people') await peoplePage();
     else if (page === 'new-town') await townPage(null);
     else if (page === 'town') { town = a; tab = 'settings'; await townPage(a); }
     else if (page === 'source') { town = a; tab = 'feeds'; await sourcePage(a, b); }
@@ -588,17 +641,20 @@ async function adminSettingsPage() {
       h('dt', {}, it.label, it.name ? h('span', { class: 'muted small setting-name' }, it.name) : null),
       h('dd', {}, value(it), it.note ? h('span', { class: 'help' }, it.note) : null)])));
 
-  view.replaceChildren(
+  view.replaceChildren(...[
     h('h1', {}, 'Admin settings'),
     h('p', { class: 'muted' }, 'For the whole admin and server. Each town has its own Settings tab for its name, logo and header message.'),
-    h('div', { class: 'card' }, h('h2', {}, 'Admin password'), statusLine, f, useEnv),
+    ME.kind === 'person' ? myPasswordCard() : null,
+    pw.canChange ? h('div', { class: 'card' }, h('h2', {}, 'Admin password'), statusLine, f, useEnv)
+      : h('div', { class: 'card' }, h('h2', {}, 'Main admin password'), statusLine,
+        h('p', { class: 'muted small' }, 'Only someone signed in with the main admin password can change it. It stays the way back in if email sign-ins ever fail.')),
     others,
     size ? siteSizeCard(size) : null,
     h('h2', { class: 'section-title' }, 'Server settings'),
     h('p', { class: 'muted small' }, "These come from the .env file on the server, so they only change there. Secret values are never shown. After you edit .env, run: ",
       h('code', {}, 'cd /opt/telluride-buzz && docker compose up -d --force-recreate')),
     ...groups.map(groupCard),
-  );
+  ].filter(Boolean));
 }
 
 // Site size: how big the database, files and code are, and how full the server disk is.
@@ -791,7 +847,7 @@ async function townPage(id) {
     kids.push(h('div', { class: 'card' }, h('h2', {}, 'Backup and removal'),
       h('p', {}, h('a', { class: 'button secondary', href: `/api/admin/export?town=${encodeURIComponent(t.id)}` }, 'Download town as JSON'),
         ' ', h('span', { class: 'muted small' }, 'Same format as config/*.json, so it can be re-imported.')),
-      t.status === 'draft'
+      !isAdmin() ? null : t.status === 'draft'
         ? h('p', {}, h('button', { class: 'danger', onclick: async () => {
           const typed = prompt(`This deletes ${t.name}, its sources and its posts. Type "${t.id}" to confirm.`);
           if (typed == null) return;
@@ -1865,3 +1921,118 @@ async function allResourcesPage() {
 }
 
 route();
+
+// ---------- people ----------
+// Admins and editors with their own sign-in. No email is sent: adding someone gives a
+// one-time setup link to copy and send them. A new link resets a forgotten password.
+function myPasswordCard() {
+  const msg = h('p', { class: 'ok-msg small', role: 'status' });
+  const err = h('p', { class: 'error', role: 'alert' });
+  const pwInput = (name, auto) => h('input', { type: 'password', name, autocomplete: auto, required: true });
+  const f = h('form', {},
+    h('input', { type: 'email', name: 'email', autocomplete: 'username', value: ME.email, hidden: true }),
+    field('Current password', pwInput('current', 'current-password')),
+    h('div', { class: 'grid2' },
+      field('New password', pwInput('next', 'new-password'), 'At least 10 characters.'),
+      field('New password again', pwInput('again', 'new-password'))),
+    h('div', { class: 'row' }, h('button', { type: 'submit' }, 'Change my password')), err, msg);
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.textContent = ''; msg.textContent = '';
+    if (f.next.value !== f.again.value) { err.textContent = "The two new passwords don't match."; return; }
+    try {
+      await api('/my-password', { current: f.current.value, next: f.next.value });
+      f.reset();
+      msg.textContent = 'Password changed. Your other devices are signed out; this one stays signed in.';
+    } catch (x) { err.textContent = x.message; }
+  });
+  return h('div', { class: 'card' }, h('h2', {}, 'Your password'),
+    h('p', { class: 'muted small' }, `You sign in as ${ME.email}. Forgot it? Ask an admin for a new setup link.`), f);
+}
+
+async function myAccountPage() {
+  const towns = await adminTowns();
+  view.replaceChildren(
+    h('h1', {}, 'My account'),
+    h('div', { class: 'card' }, h('h2', {}, ME.name),
+      h('p', {}, `Editor for ${towns.map(townLabel).join(', ') || 'no towns yet'}.`),
+      h('p', { class: 'muted small' }, 'You can change feeds, resources and settings for these towns. An admin can add more towns or change your access.')),
+    myPasswordCard());
+}
+
+const ROLE_WORD = { admin: 'Admin', editor: 'Editor' };
+const STATUS_WORD = { active: 'Signed up', invited: 'Setup link sent', 'link-expired': 'Link expired' };
+function setupLinkBox(url, name) {
+  const input = h('input', { type: 'text', readonly: true, value: url, class: 'grow', onfocus: (e) => e.target.select() });
+  const copied = h('span', { class: 'ok-msg small', role: 'status' });
+  return h('div', { class: 'card setup-link' },
+    h('h2', {}, `Setup link for ${name}`),
+    h('p', { class: 'small' }, 'Send this to them by text or email. It works once and lasts 7 days. It lets them pick a password, then they sign in with their email.'),
+    h('div', { class: 'row' }, input, h('button', { type: 'button', onclick: async () => {
+      try { await navigator.clipboard.writeText(url); copied.textContent = 'Copied.'; } catch { input.select(); copied.textContent = 'Select and copy it.'; }
+    } }, 'Copy link'), copied));
+}
+
+async function peoplePage(flash = null) {
+  const { people, towns, me } = await api('/people');
+  const townName = Object.fromEntries(towns.map((t) => [t.id, townLabel(t)]));
+  const day = (t) => (t ? new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '');
+
+  function form(p = null) {
+    const err = h('p', { class: 'error', role: 'alert' });
+    const roleSel = h('select', { name: 'role' }, h('option', { value: 'editor' }, 'Editor: only the towns ticked below'),
+      h('option', { value: 'admin' }, 'Admin: every town, People and Admin settings'));
+    roleSel.value = p?.role || 'editor';
+    const townBoxes = h('fieldset', { class: 'town-checks' }, h('legend', {}, 'Towns they can edit'),
+      ...towns.map((t) => h('label', { class: 'check' },
+        h('input', { type: 'checkbox', name: 'towns', value: t.id, checked: !!p?.towns.includes(t.id) }), ' ', townLabel(t))));
+    const sync = () => { townBoxes.hidden = roleSel.value !== 'editor'; };
+    roleSel.addEventListener('change', sync);
+    sync();
+    const f = h('form', {},
+      h('div', { class: 'grid2' },
+        field('Name', h('input', { name: 'name', required: true, maxlength: 80, value: p?.name || '' })),
+        field('Email', h('input', { name: 'email', type: 'email', required: true, value: p?.email || '' }), 'They sign in with this.')),
+      field('Role', roleSel), townBoxes,
+      h('div', { class: 'row' }, h('button', { type: 'submit' }, p ? 'Save' : 'Add and get setup link'),
+        h('button', { type: 'button', class: 'secondary', onclick: () => peoplePage() }, 'Cancel')), err);
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.textContent = '';
+      const person = { id: p?.id, name: f.elements.name.value, email: f.elements.email.value, role: roleSel.value,
+        towns: [...f.querySelectorAll('input[name=towns]:checked')].map((x) => x.value) };
+      try {
+        const r = await api('/people', { person });
+        peoplePage(r.setupUrl ? setupLinkBox(r.setupUrl, r.person.name) : h('p', { class: 'ok-msg' }, `Saved ${r.person.name}.`));
+      } catch (x) { err.textContent = x.message; }
+    });
+    return h('div', { class: 'card' }, h('h2', {}, p ? `Edit ${p.name}` : 'Add a person'), f);
+  }
+
+  const row = (p) => h('li', {},
+    h('span', { class: 'grow' }, h('strong', {}, p.name), p.id === me ? h('span', { class: 'muted small' }, ' (you)') : null,
+      h('div', { class: 'muted small' }, p.email),
+      h('div', { class: 'small' }, p.role === 'admin' ? 'Every town' : p.towns.map((id) => townName[id] || id).join(', ') || 'No towns'),
+      h('div', { class: 'muted small' }, p.lastLogin ? `Last signed in ${ago(p.lastLogin)}` : `Added ${day(p.createdAt)}${p.createdBy ? ` by ${p.createdBy}` : ''}`)),
+    h('span', { class: `pill ${p.role === 'admin' ? 'live' : 'kind'}` }, ROLE_WORD[p.role]),
+    h('span', { class: `pill ${p.status === 'active' ? 'on' : 'off'}` }, STATUS_WORD[p.status]),
+    h('span', { class: 'row' },
+      h('button', { type: 'button', class: 'secondary small', onclick: () => { slot.replaceChildren(form(p)); slot.scrollIntoView({ behavior: 'smooth' }); } }, 'Edit'),
+      h('button', { type: 'button', class: 'secondary small', title: 'For a first sign-in or a forgotten password', onclick: async () => {
+        try { const r = await api('/people/link', { id: p.id }); peoplePage(setupLinkBox(r.setupUrl, p.name)); } catch (x) { alertBox(x.message); }
+      } }, p.status === 'active' ? 'Reset password link' : 'New setup link'),
+      p.id === me ? null : h('button', { type: 'button', class: 'danger small', onclick: async () => {
+        if (!confirm(`Remove ${p.name}? They are signed out right away and can't sign in again.`)) return;
+        try { await api('/people/delete', { id: p.id }); peoplePage(h('p', { class: 'ok-msg' }, `Removed ${p.name}.`)); } catch (x) { alertBox(x.message); }
+      } }, 'Remove')));
+
+  const slot = h('div', {});
+  view.replaceChildren(
+    h('div', { class: 'row spread' }, h('h1', {}, 'People'),
+      h('button', { type: 'button', onclick: () => { slot.replaceChildren(form()); slot.querySelector('input')?.focus(); } }, 'Add a person')),
+    h('p', { class: 'muted' }, 'People who sign in with their own email and password. Admins can do everything. Editors only see and change the towns you give them, and their changes go live right away. The main admin password keeps working too.'),
+    ...(flash ? [flash] : []), slot,
+    people.length ? h('div', { class: 'card' }, h('ul', { class: 'towns-list people-list' }, ...people.map(row)))
+      : h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Nobody yet. Add a person to get a setup link you can send them.')),
+  );
+}
