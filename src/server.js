@@ -11,7 +11,8 @@ import { startScheduler } from './scheduler.js';
 import { seedDemo } from './demo.js';
 import { loadVapid, validSubscription, pushNewAlerts } from './push.js';
 import { aliasRedirect, renderTemplate, TEMPLATED, townUrl } from './brand.js';
-import { ADMIN_HOSTS, HUB_HOSTS, adminHostRedirect, renderHub, snapshot, townForPath } from './hub.js';
+import { ADMIN_HOSTS, HUB_HOSTS, adminHostRedirect, hubLogo, renderHub, snapshot, townForPath } from './hub.js';
+import { LEGAL, legalFor, legalNav } from './legal.js';
 import { importConfigs, loadTowns } from './towns.js';
 import { createAdmin } from './admin.js';
 import { appCodeSize, siteSize } from './site-size.js';
@@ -297,6 +298,34 @@ function serveTemplate(req, res, file, ext, st, town, guide = null) {
   res.end(req.method === 'HEAD' ? undefined : c.body);
 }
 
+// Privacy Policy, Terms of Use, Acceptable Use Policy (text in legal.js). On thetown.buzz
+// they carry the umbrella's logo and name; on a town site, the town's.
+function serveLegal(req, res, town, page, onHub) {
+  const file = path.join(PUBLIC, 'legal.html');
+  const st = fs.statSync(file);
+  const key = `legal:${onHub ? 'hub' : town.id}:${page.path}`; // cleared with the other pages when towns change
+  let c = templateCache.get(key);
+  if (!c || c.mtime !== st.mtimeMs) {
+    const site = onHub ? 'thetown.buzz' : siteOf(town);
+    const seo = onHub
+      ? `<link rel="canonical" href="https://thetown.buzz${page.path}">`
+      : seoHead(town, { path: page.path, title: `${page.title} · ${site}`, description: page.description });
+    const extra = {
+      pageTitle: page.title, pageDescription: page.description, h1: page.title, seo,
+      guideNav: legalNav(page.path), legalBody: page.body, legalUpdated: LEGAL.lastUpdated,
+      ...(onHub ? { site, logo: hubLogo({ cls: 'logo', width: 132, height: 58 }), townMenu: '' } : {}),
+    };
+    const text = renderTemplate(fs.readFileSync(file, 'utf8'), '.html', town, pickerTowns(town), extra);
+    const body = Buffer.from(analytics.inject(text, onHub ? 'hub' : town.id));
+    c = { mtime: st.mtimeMs, body, etag: `"${crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16)}"` };
+    templateCache.set(key, c);
+  }
+  const headers = { 'Cache-Control': 'no-cache', ETag: c.etag, Vary: 'Host', ...SECURITY_HEADERS };
+  if (req.headers['if-none-match'] === c.etag) { res.writeHead(304, headers); return res.end(); }
+  res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Content-Length': c.body.length, ...headers });
+  res.end(req.method === 'HEAD' ? undefined : c.body);
+}
+
 // thetown.buzz home page (see hub.js). Re-rendered at most once a minute.
 function serveHub(req, res) {
   const file = path.join(PUBLIC, 'hub.html');
@@ -401,6 +430,10 @@ const server = http.createServer((req, res) => {
       return handlePost(req, res, url, town).catch((e) => { log.warn(`post failed: ${e.message}`); send(res, 500, 'Server error'); });
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
+    // /privacy, /terms, /acceptable-use: the same text on thetown.buzz and every town site.
+    const legal = legalFor(url.pathname);
+    if (legal) return serveLegal(req, res, town, legal, HUB_HOSTS.has(hostOf(req)));
+    if (/^\/legal(\.html)?$/.test(url.pathname)) return send(res, 404, 'Not found'); // only via the paths above
     if (HUB_HOSTS.has(hostOf(req))) {
       // thetown.buzz: home page, /<town> redirects to that town's site, assets as usual.
       if (url.pathname === '/' || url.pathname === '/index.html') return serveHub(req, res);

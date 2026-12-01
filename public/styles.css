@@ -1031,3 +1031,9 @@ a.prefs-btn { text-decoration: none; }
 .cmp-state + .toggle { border-top: 1px solid var(--line); }
 .prefs-reset { margin-top: 8px; border: 0; background: none; padding: 4px 0; color: var(--ink-2); font-size: 13px; text-decoration: underline; cursor: pointer; }
 @media (max-width: 520px) { .cmp th button { padding: 9px 7px; } .cmp td { padding: 9px 7px; } .cmp td:first-child, .cmp th:first-child button { padding-left: 10px; } }
+
+/* Privacy, Terms, Acceptable use: a readable line length on wide screens. */
+main.legal { max-width: 780px; }
+main.legal h3 { font-size: 16px; margin: 18px 0 6px; }
+main.legal ul { padding-left: 20px; margin: 0 0 10px; }
+main.legal li { margin-bottom: 6px; }
