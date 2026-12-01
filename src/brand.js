@@ -161,7 +161,7 @@ export function townMenu(town, towns) {
       </ul>
       <p class="town-none" data-none hidden>No towns match.</p>
       <a class="town-all" href="https://thetown.buzz">See all towns at <strong>thetown.buzz</strong></a>
-      <a class="town-suggest" href="${esc(formLinks().suggestTownUrl)}" target="_blank" rel="noopener">Don't see your town? <strong>Suggest a town</strong></a>
+      <a class="town-suggest" href="${esc(formLinks().suggestTownUrl)}">Don't see your town? <strong>Suggest a town</strong></a>
     </nav>`;
 }
 
@@ -216,8 +216,8 @@ export function brandValues(town, towns = [town]) {
     notAffiliated: b.notAffiliated || 'the agencies and businesses whose information it shows',
     feedbackEmail: b.feedbackEmail || 'telluridebuzz@gmail.com',
     feedbackSubject: encodeURIComponent(`${site} feedback`),
-    // ClickUp forms (src/forms.js), pre-filled with this town's display name.
-    ...formLinks(town.name),
+    // Feedback form links (src/forms.js): our own /feedback page.
+    ...formLinks(),
     // Tiles with no source are left out (a town without state roads or a ski resort),
     // and a DOT's disclaimer shows only where that DOT's data does.
     bodyClass: tileGaps(town),

@@ -128,9 +128,9 @@ test('people: editors see and change only their own towns', async () => {
 test('people: every admin route an editor may use is listed on purpose', () => {
   // A new admin route is admins only until it's added to EDITOR_ROUTES. This list is the review point.
   assert.deepEqual(Object.keys(editorRoutes()).sort(), [
-    'GET /adapters', 'GET /all-resources', 'GET /export', 'GET /health', 'GET /me', 'GET /notice', 'GET /resource-from-url',
+    'GET /adapters', 'GET /all-resources', 'GET /export', 'GET /feedback', 'GET /health', 'GET /me', 'GET /notice', 'GET /resource-from-url',
     'GET /resources', 'GET /resources/export', 'GET /towns',
-    'POST /my-password', 'POST /resource', 'POST /resource/checked', 'POST /resource/delete', 'POST /resource/order', 'POST /resources/import',
+    'POST /feedback/delete', 'POST /feedback/status', 'POST /my-password', 'POST /resource', 'POST /resource/checked', 'POST /resource/delete', 'POST /resource/order', 'POST /resources/import',
     'POST /source', 'POST /source/cdot-auto', 'POST /source/delete', 'POST /source/from-claude', 'POST /source/move', 'POST /source/nearby-routes',
     'POST /source/run', 'POST /source/test', 'POST /source/toggle', 'POST /town',
   ].sort());
@@ -186,4 +186,23 @@ test('people: admins manage people; sessions end on removal, new password or sig
   assert.equal((await ctx.call(ed4, 'GET', '/api/admin/me')).status, 401);
   // A forged person cookie is refused.
   assert.equal((await ctx.call(`buzz_admin=p${bossId}.${Date.now() + 1e9}.AAAA`, 'GET', '/api/admin/me')).status, 401);
+});
+
+test('feedback inbox: admins see everything, editors only their towns', async () => {
+  const ctx = setup();
+  const own = await owner(ctx);
+  const mine = ctx.db.addFeedback({ town: 'durango', kind: 'problem', message: 'Snow tile is stale' });
+  const theirs = ctx.db.addFeedback({ town: 'telluride', kind: 'feedback', message: 'Love it' });
+  ctx.db.addFeedback({ town: 'hub', kind: 'town', message: 'Add Salida' });
+  assert.equal((await ctx.call(own, 'GET', '/api/admin/feedback')).body.items.length, 3);
+  assert.equal((await ctx.call(own, 'GET', '/api/admin/me')).body.feedbackNew, 3);
+  const { cookie: ed } = await addPerson(ctx, { email: 'ed@example.com', name: 'Ed', role: 'editor', towns: ['durango'] });
+  const seen = (await ctx.call(ed, 'GET', '/api/admin/feedback')).body.items;
+  assert.deepEqual(seen.map((f) => f.message), ['Snow tile is stale']);
+  assert.equal((await ctx.call(ed, 'POST', '/api/admin/feedback/status', { id: theirs, status: 'done' })).status, 404);
+  const r = await ctx.call(ed, 'POST', '/api/admin/feedback/status', { id: mine, status: 'done' });
+  assert.equal(r.body.feedbackNew, 0);
+  assert.equal((await ctx.call(own, 'GET', '/api/admin/feedback?status=new')).body.items.length, 2);
+  assert.equal((await ctx.call(own, 'POST', '/api/admin/feedback/delete', { id: theirs })).status, 200);
+  assert.equal(ctx.db.listFeedback().length, 2);
 });

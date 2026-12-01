@@ -1037,3 +1037,22 @@ main.legal { max-width: 780px; }
 main.legal h3 { font-size: 16px; margin: 18px 0 6px; }
 main.legal ul { padding-left: 20px; margin: 0 0 10px; }
 main.legal li { margin-bottom: 6px; }
+
+/* Feedback form (/feedback). */
+.fb-form { display: grid; gap: 6px; margin-top: 8px; }
+.fb-form label { font-weight: 600; margin-top: 10px; }
+.fb-form select, .fb-form input, .fb-form textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); }
+.fb-form textarea { resize: vertical; min-height: 140px; }
+.fb-form select:focus, .fb-form input:focus, .fb-form textarea:focus { outline: 3px solid var(--amber); outline-offset: 1px; }
+.fb-row { display: grid; gap: 6px 16px; grid-template-columns: 1fr; }
+@media (min-width: 640px) { .fb-row { grid-template-columns: 1fr 1fr; } }
+.fb-row > div { display: grid; gap: 6px; min-width: 0; }
+.fb-opt { font-weight: 400; opacity: .7; }
+.fb-hint { margin: 0; font-size: 14px; opacity: .75; }
+.fb-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.fb-send { justify-self: start; margin-top: 10px; border: 0; cursor: pointer; }
+.fb-send:disabled { opacity: .6; cursor: default; }
+.fb-error:empty { display: none; }
+.fb-note { font-size: 14px; margin-top: 8px; }
+main.fb { max-width: 680px; }
+.fb-error { color: var(--rust); font-weight: 600; margin: 6px 0 0; }

@@ -255,3 +255,11 @@ input.locked:not(:placeholder-shown) { color: var(--ink) !important; opacity: 1;
 .setup-link input { min-width: 0; flex: 1 1 16rem; font-family: ui-monospace, monospace; font-size: .85rem; }
 .people-list .row { gap: .4rem; }
 #who { margin-left: .25rem; color: rgba(255,255,255,.8); }
+
+/* Feedback inbox */
+.nav-count { display: inline-block; min-width: 1.3em; padding: 0 .35em; margin-left: .2rem; border-radius: 999px; background: var(--amber); color: #fff; font-size: .75rem; font-weight: 700; text-align: center; line-height: 1.4; }
+.fb-list { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: .75rem; }
+.fb-item { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: .9rem 1rem; display: grid; gap: .4rem; }
+.fb-item.done { opacity: .7; }
+.fb-item .pill { margin-left: 0; }
+.fb-msg { white-space: pre-wrap; overflow-wrap: anywhere; margin: .2rem 0; }

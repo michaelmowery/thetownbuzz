@@ -13,6 +13,7 @@ import { loadVapid, validSubscription, pushNewAlerts } from './push.js';
 import { aliasRedirect, renderTemplate, TEMPLATED, townUrl } from './brand.js';
 import { ADMIN_HOSTS, HUB_HOSTS, adminHostRedirect, hubLogo, renderHub, snapshot, townForPath } from './hub.js';
 import { LEGAL, legalFor, legalNav } from './legal.js';
+import { checkFeedback, createLimiter } from './feedback.js';
 import { importConfigs, loadTowns } from './towns.js';
 import { createAdmin } from './admin.js';
 import { appCodeSize, siteSize } from './site-size.js';
@@ -298,24 +299,24 @@ function serveTemplate(req, res, file, ext, st, town, guide = null) {
   res.end(req.method === 'HEAD' ? undefined : c.body);
 }
 
-// Privacy Policy, Terms of Use, Acceptable Use Policy (text in legal.js). On thetown.buzz
-// they carry the umbrella's logo and name; on a town site, the town's.
-function serveLegal(req, res, town, page, onHub) {
-  const file = path.join(PUBLIC, 'legal.html');
+// Pages that read the same on thetown.buzz and every town site: /privacy, /terms,
+// /acceptable-use (text in legal.js) and /feedback (feedback.js). On thetown.buzz they
+// carry the umbrella's logo and name; on a town site, the town's.
+function servePage(req, res, town, { file: name, path: urlPath, title, description, extra = {} }, onHub) {
+  const file = path.join(PUBLIC, name);
   const st = fs.statSync(file);
-  const key = `legal:${onHub ? 'hub' : town.id}:${page.path}`; // cleared with the other pages when towns change
+  const key = `page:${onHub ? 'hub' : town.id}:${urlPath}`; // cleared with the other pages when towns change
   let c = templateCache.get(key);
   if (!c || c.mtime !== st.mtimeMs) {
     const site = onHub ? 'thetown.buzz' : siteOf(town);
     const seo = onHub
-      ? `<link rel="canonical" href="https://thetown.buzz${page.path}">`
-      : seoHead(town, { path: page.path, title: `${page.title} · ${site}`, description: page.description });
-    const extra = {
-      pageTitle: page.title, pageDescription: page.description, h1: page.title, seo,
-      guideNav: legalNav(page.path), legalBody: page.body, legalUpdated: LEGAL.lastUpdated,
+      ? `<link rel="canonical" href="https://thetown.buzz${urlPath}">`
+      : seoHead(town, { path: urlPath, title: `${title} · ${site}`, description });
+    const values = {
+      pageTitle: title, pageDescription: description, h1: title, seo, ...extra,
       ...(onHub ? { site, logo: hubLogo({ cls: 'logo', width: 132, height: 58 }), townMenu: '' } : {}),
     };
-    const text = renderTemplate(fs.readFileSync(file, 'utf8'), '.html', town, pickerTowns(town), extra);
+    const text = renderTemplate(fs.readFileSync(file, 'utf8'), '.html', town, pickerTowns(town), values);
     const body = Buffer.from(analytics.inject(text, onHub ? 'hub' : town.id));
     c = { mtime: st.mtimeMs, body, etag: `"${crypto.createHash('sha1').update(body).digest('base64url').slice(0, 16)}"` };
     templateCache.set(key, c);
@@ -324,6 +325,27 @@ function serveLegal(req, res, town, page, onHub) {
   if (req.headers['if-none-match'] === c.etag) { res.writeHead(304, headers); return res.end(); }
   res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Content-Length': c.body.length, ...headers });
   res.end(req.method === 'HEAD' ? undefined : c.body);
+}
+
+const legalPage = (page) => ({ file: 'legal.html', path: page.path, title: page.title, description: page.description,
+  extra: { guideNav: legalNav(page.path), legalBody: page.body, legalUpdated: LEGAL.lastUpdated } });
+const FEEDBACK_PAGE = { file: 'feedback.html', path: '/feedback', title: 'Feedback',
+  description: 'Report a problem, suggest a place or a town, or tell us what you think.' };
+
+// /api/feedback: the form's submissions, saved for the admin's Feedback inbox.
+const feedbackLimit = createLimiter();
+const fbReply = (res, body, status = 200) => send(res, status, JSON.stringify(body), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' });
+async function handleFeedback(req, res, town, onHub) {
+  if (!String(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, 'Use application/json');
+  let body;
+  try { body = await readJson(req, 16 * 1024); } catch { return fbReply(res, { ok: false, error: 'That was too long to send.' }, 400); }
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+  if (!feedbackLimit(ip)) return fbReply(res, { ok: false, error: "You've sent a few already. Please try again in a few minutes." }, 429);
+  const r = checkFeedback(body);
+  if (!r.ok) return r.silent ? fbReply(res, { ok: true }) : fbReply(res, { ok: false, error: r.error }, 400);
+  db.addFeedback({ town: onHub ? 'hub' : town.id, ...r.entry });
+  log.info(`feedback: ${r.entry.kind} for ${onHub ? 'hub' : town.id}`);
+  return fbReply(res, { ok: true });
 }
 
 // thetown.buzz home page (see hub.js). Re-rendered at most once a minute.
@@ -426,14 +448,18 @@ const server = http.createServer((req, res) => {
         .then((r) => send(res, r.status, req.method === 'HEAD' ? undefined : r.body, r.headers['Content-Type'], r.headers))
         .catch((e) => { log.warn(`stats failed: ${e.message}`); send(res, 502, ''); });
     }
+    if (req.method === 'POST' && url.pathname === '/api/feedback') {
+      return handleFeedback(req, res, town, HUB_HOSTS.has(hostOf(req))).catch((e) => { log.warn(`feedback failed: ${e.message}`); send(res, 500, 'Server error'); });
+    }
     if (req.method === 'POST' && url.pathname.startsWith('/api/push/')) {
       return handlePost(req, res, url, town).catch((e) => { log.warn(`post failed: ${e.message}`); send(res, 500, 'Server error'); });
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
     // /privacy, /terms, /acceptable-use: the same text on thetown.buzz and every town site.
     const legal = legalFor(url.pathname);
-    if (legal) return serveLegal(req, res, town, legal, HUB_HOSTS.has(hostOf(req)));
-    if (/^\/legal(\.html)?$/.test(url.pathname)) return send(res, 404, 'Not found'); // only via the paths above
+    if (legal) return servePage(req, res, town, legalPage(legal), HUB_HOSTS.has(hostOf(req)));
+    if (url.pathname === '/feedback') return servePage(req, res, town, FEEDBACK_PAGE, HUB_HOSTS.has(hostOf(req)));
+    if (/^\/(legal|feedback)(\.html)?$/.test(url.pathname)) return send(res, 404, 'Not found'); // only via the paths above
     if (HUB_HOSTS.has(hostOf(req))) {
       // thetown.buzz: home page, /<town> redirects to that town's site, assets as usual.
       if (url.pathname === '/' || url.pathname === '/index.html') return serveHub(req, res);

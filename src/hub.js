@@ -81,7 +81,7 @@ export function renderHub(text, towns, snapFor) {
       </section>`).join('\n      '),
     feedbackEmail: esc(list.find((t) => t.brand?.feedbackEmail)?.brand.feedbackEmail || 'telluridebuzz@gmail.com'),
     feedbackSubject: encodeURIComponent('Buzz for my town'),
-    // ClickUp forms (src/forms.js); the hub has no town, so nothing to pre-fill but the kind.
+    // Feedback form links (src/forms.js): /feedback on thetown.buzz itself.
     suggestTownUrl: esc(formLinks().suggestTownUrl),
     feedbackUrl: esc(formLinks().feedbackUrl),
     supportUrl: esc(formLinks().supportUrl),

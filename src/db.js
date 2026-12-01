@@ -119,6 +119,19 @@ CREATE TABLE IF NOT EXISTS latest_push (
   data     TEXT NOT NULL,
   at       INTEGER NOT NULL
 );
+-- Messages sent with the site's own feedback form (/feedback). Read in the admin.
+CREATE TABLE IF NOT EXISTS feedback (
+  id          INTEGER PRIMARY KEY,
+  town_id     TEXT NOT NULL,            -- 'hub' for thetown.buzz
+  kind        TEXT NOT NULL,            -- feedback | problem | resource | town
+  message     TEXT NOT NULL,
+  name        TEXT NOT NULL DEFAULT '',
+  email       TEXT NOT NULL DEFAULT '',
+  page        TEXT NOT NULL DEFAULT '', -- the page they came from
+  status      TEXT NOT NULL DEFAULT 'new', -- new | done
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS feedback_status ON feedback (status, created_at);
 -- People who sign in to the admin with their own email and password (admin or editor).
 -- The main admin password (ADMIN_PASSWORD / Admin settings) still works beside these.
 CREATE TABLE IF NOT EXISTS admin_users (
@@ -178,6 +191,31 @@ function wrap(db) {
 
   return {
     raw: db,
+
+    // ---------- feedback form ----------
+    addFeedback({ town, kind, message, name = '', email = '', page = '' }) {
+      return Number(db.prepare('INSERT INTO feedback (town_id, kind, message, name, email, page, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(town, kind, message, name, email, page, Date.now()).lastInsertRowid);
+    },
+    listFeedback({ status = null, limit = 500 } = {}) {
+      const rows = status
+        ? db.prepare('SELECT * FROM feedback WHERE status = ? ORDER BY created_at DESC LIMIT ?').all(status, limit)
+        : db.prepare('SELECT * FROM feedback ORDER BY created_at DESC LIMIT ?').all(limit);
+      return rows.map((r) => ({ id: r.id, town: r.town_id, kind: r.kind, message: r.message, name: r.name, email: r.email,
+        page: r.page, status: r.status, createdAt: r.created_at }));
+    },
+    getFeedback(id) {
+      return db.prepare('SELECT id, town_id AS town FROM feedback WHERE id = ?').get(Number(id)) || null;
+    },
+    countNewFeedback() {
+      return db.prepare("SELECT COUNT(*) AS n FROM feedback WHERE status = 'new'").get().n;
+    },
+    setFeedbackStatus(id, status) {
+      return db.prepare('UPDATE feedback SET status = ? WHERE id = ?').run(status, Number(id)).changes > 0;
+    },
+    deleteFeedback(id) {
+      return db.prepare('DELETE FROM feedback WHERE id = ?').run(Number(id)).changes > 0;
+    },
 
     // ---------- towns and sources ----------
     saveTown(town, status = null) {

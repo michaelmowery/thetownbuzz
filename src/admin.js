@@ -46,6 +46,7 @@ const EDITOR_ROUTES = {
   'POST /source/move': 'town', 'POST /source/run': 'town',
   'POST /resource': 'town', 'POST /resources/import': 'town', 'POST /resource/delete': 'town', 'POST /resource/order': 'town',
   'POST /resource/checked': 'town',
+  'GET /feedback': 'any', 'POST /feedback/status': 'any', 'POST /feedback/delete': 'any', // their towns' messages only (checked below)
 };
 export const editorRoutes = () => ({ ...EDITOR_ROUTES });
 export const MIN_PASSWORD = 10;
@@ -262,7 +263,14 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
 
     switch (route) {
       case 'GET /me':
-        return ok({ me: { kind: who.kind, role: who.role, name: who.name, email: who.email, towns: who.towns } });
+        return ok({ me: { kind: who.kind, role: who.role, name: who.name, email: who.email, towns: who.towns },
+          feedbackNew: mine(db.listFeedback({ status: 'new' }), (f) => f.town).length });
+      case 'GET /feedback': {
+        // Messages from the site's feedback form. Editors see their towns' only; thetown.buzz's ('hub') are admins'.
+        const status = ['new', 'done'].includes(url.searchParams.get('status')) ? url.searchParams.get('status') : null;
+        return ok({ items: mine(db.listFeedback({ status }), (f) => f.town),
+          towns: mine(towns()).map((t) => ({ id: t.id, name: t.name, state: t.state || '', url: t.url || (t.hostnames?.[0] ? `https://${t.hostnames[0]}` : '') })) });
+      }
       case 'GET /people':
         return ok({ people: people.list().map((p) => publicPerson(p)), towns: towns().map((t) => ({ id: t.id, name: t.name, state: t.state || '' })),
           me: who.kind === 'person' ? who.id : null });
@@ -381,6 +389,15 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
       people.remove(p.id);
       log.info?.(`admin: ${who.name} removed ${p.email}`);
       return ok();
+    }
+
+    // Feedback inbox: mark a message done (or new again), or delete it.
+    if (route === 'POST /feedback/status' || route === 'POST /feedback/delete') {
+      const f = db.getFeedback(body.id);
+      if (!f || !canTown(who, f.town)) return bad('That message is gone.', 404);
+      if (route === 'POST /feedback/delete') db.deleteFeedback(f.id);
+      else db.setFeedbackStatus(f.id, body.status === 'new' ? 'new' : 'done');
+      return ok({ feedbackNew: mine(db.listFeedback({ status: 'new' }), (x) => x.town).length });
     }
 
     // Admin settings: the password and signing out other devices. Each answers with a
