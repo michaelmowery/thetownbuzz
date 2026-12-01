@@ -1,8 +1,8 @@
 // App shell cached for offline use; the API is network-first with the last good
 // response as a fallback, so the app still opens on a dead cell signal.
-const SHELL = 'buzz-shell-v37';
+const SHELL = 'buzz-shell-v38';
 const API = 'buzz-api-v1';
-const SHELL_FILES = ['/', '/index.html', '/about.html', '/resources', '/styles.css', '/theme.js', '/towns.js', '/app.js', '/wx.js', '/sky.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/favicon.svg'];
+const SHELL_FILES = ['/', '/index.html', '/about.html', '/resources', '/styles.css', '/theme.js', '/towns.js', '/app.js', '/wx.js', '/sky.js', '/motion.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/favicon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
