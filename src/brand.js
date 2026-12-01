@@ -138,18 +138,24 @@ export function groupByState(towns) {
 /** Words a town search matches: name, state code and state name, address. */
 export const townSearchText = (t) => [t.name, t.state, stateName(t.state), ...(t.hostnames || [])].filter(Boolean).join(' ').toLowerCase();
 
+/** Star button that pins a town (towns.js shows it and moves pinned towns to the top). */
+export const STAR_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-2.9-5.4 2.9 1.1-6-4.5-4.2 6.1-.8z"/></svg>';
+export const pinButton = (t) => `<button type="button" class="town-pin" data-pin="${esc(t.id)}" aria-pressed="false" aria-label="Pin ${esc(t.name)}" title="Pin ${esc(t.name)}" hidden>${STAR_SVG}</button>`;
+
 /** Town picker opened from the header logo: every town, each in its own logo. */
 export function townMenu(town, towns) {
   const row = (t) => {
     const here = t.id === town.id;
     const host = townUrl(t).replace(/^https?:\/\//, '').replace(/\/$/, '');
-    return `<li data-q="${esc(townSearchText(t))}"><a class="town-opt" href="${here ? '/' : esc(townUrl(t))}"${here ? ' aria-current="page"' : ''}>
+    return `<li data-q="${esc(townSearchText(t))}" data-pin-town="${esc(t.id)}"><a class="town-opt" href="${here ? '/' : esc(townUrl(t))}"${here ? ' aria-current="page"' : ''}>
           <span class="town-logo" data-palette="${townTheme(t)}">${logoSvg(t, { cls: 'logo logo-sm', width: 92, height: 40 })}</span>
           <span class="town-txt"><strong>${esc(t.name)}${t.state ? `, ${esc(t.state)}` : ''}</strong><small>${here ? 'You are here' : esc(host)}</small></span>
-        </a></li>`;
+        </a>${pinButton(t)}</li>`;
   };
   // Grouped by state, with a search box (shown by towns.js) that filters as you type.
-  const groups = groupByState(towns).map((g) => `<li class="town-group" data-group><p class="town-state">${esc(g.state)}</p>
+  // The empty Pinned group on top is filled by towns.js from the visitor's pins.
+  const pinned = '<li class="town-group" data-group data-pinned hidden><p class="town-state">Pinned</p>\n        <ul></ul></li>\n        ';
+  const groups = pinned + groupByState(towns).map((g) => `<li class="town-group" data-group><p class="town-state">${esc(g.state)}</p>
         <ul>
         ${g.towns.map(row).join('\n        ')}
         </ul></li>`).join('\n        ');

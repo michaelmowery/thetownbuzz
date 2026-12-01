@@ -676,6 +676,40 @@ function comparePrefsHtml() {
     <button class="prefs-reset" data-cmp-reset>Reset to towns within ${cmp.data.nearbyMi} miles</button>`;
 }
 
+// ---------- pinned towns (Settings) ----------
+// Pins are shared with the header picker and thetown.buzz (towns.js, window.BUZZ_PINS).
+function pinPrefsHtml() {
+  const P = window.BUZZ_PINS;
+  if (!P) return '';
+  const intro = '<h3 id="prefs-pins">Pinned towns</h3><p class="prefs-note prefs-lead">Pinned towns come first in the town picker, on every town site. You can also tap the star next to a town in the picker.</p>';
+  if (!cmp.data) {
+    ensureCompare();
+    return `${intro}<div class="toggles"><p class="cmp-none">${cmp.error ? "Couldn't load the town list. Try again in a minute." : 'Loading towns…'}</p></div>`;
+  }
+  const pins = new Set(P.list());
+  const groups = new Map();
+  for (const t of cmp.data.towns) {
+    const g = t.stateName || 'Other';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(t);
+  }
+  const showStates = groups.size > 1;
+  const row = (t) => `<button class="toggle" role="switch" aria-checked="${pins.has(t.id)}" data-pin-town="${esc(t.id)}" data-q="${esc(`${t.name} ${t.state} ${t.stateName}`.toLowerCase())}"><span>${esc(t.name)}<small>${esc(milesText(t))}</small></span><i class="switch" aria-hidden="true"></i></button>`;
+  const list = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([g, ts]) => `<div data-pin-group>${showStates ? `<p class="cmp-state">${esc(g)}</p>` : ''}${ts.map(row).join('')}</div>`).join('');
+  const search = cmp.data.towns.length > 8 ? '<input class="cmp-search" type="search" id="pin-search" placeholder="Search towns" aria-label="Search towns to pin" autocomplete="off">' : '';
+  const count = pins.size ? `${pins.size} pinned` : 'None pinned yet';
+  return `${intro}${search}<div class="toggles">${list}</div><p class="prefs-note">${esc(count)}. Saved on this device.</p>`;
+}
+// A pin changed (here, in the picker, or on another tab's page): redraw Settings if open.
+window.addEventListener('buzz-pins', () => {
+  if (openTile !== 'prefs') return;
+  const q = $('#pin-search', panel)?.value || '';
+  renderPanel();
+  const box = $('#pin-search', panel);
+  if (box && q) { box.value = q; box.dispatchEvent(new Event('input', { bubbles: true })); }
+});
+
 // ---------- preferences ----------
 const THEME_INFO = [
   ['lake', 'Blue Lake', 'Alpine blue with gold'],
@@ -709,6 +743,7 @@ function panelPrefs() {
     <p class="prefs-note">Road and alert colors stay the same in every theme. Dark mode follows your phone's setting.</p>
     <h3>Show on the home screen</h3>
     <div class="toggles">${SHOW_OPTS.map(toggleHtml).join('')}</div>
+    ${pinPrefsHtml()}
     ${comparePrefsHtml()}
     <h3>Topics in the live feed</h3>
     <div class="toggles">${FEED_OPTS.map(toggleHtml).join('')}</div>
@@ -829,6 +864,8 @@ panel.addEventListener('click', (e) => {
     if (h) body.scrollTop = h.offsetTop - body.offsetTop - 8;
     return;
   }
+  const pt = e.target.closest('.toggle[data-pin-town]');
+  if (pt) { window.BUZZ_PINS?.set(pt.dataset.pinTown, pt.getAttribute('aria-checked') !== 'true'); return; }
   const ct = e.target.closest('[data-cmp-town]');
   if (ct && !ct.disabled) {
     setPicked(ct.dataset.cmpTown, ct.getAttribute('aria-checked') !== 'true');
@@ -851,6 +888,12 @@ panel.addEventListener('click', (e) => {
   }
 });
 panel.addEventListener('input', (e) => {
+  if (e.target.id === 'pin-search') {
+    const q = e.target.value.trim().toLowerCase();
+    panel.querySelectorAll('.toggle[data-pin-town]').forEach((b) => { b.hidden = !!q && !b.dataset.q.includes(q); });
+    panel.querySelectorAll('[data-pin-group]').forEach((g) => { g.hidden = !g.querySelector('[data-pin-town]:not([hidden])'); });
+    return;
+  }
   if (e.target.id !== 'cmp-search') return;
   const q = e.target.value.trim().toLowerCase();
   panel.querySelectorAll('[data-cmp-town]').forEach((b) => { b.hidden = !!q && !b.dataset.q.includes(q); });

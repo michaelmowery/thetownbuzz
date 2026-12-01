@@ -7,7 +7,7 @@
 // there, per the subdomain-per-town decision (2026-11-21).
 import { legalLinks } from './legal.js';
 import { buildInfo } from './version.js';
-import { groupByState, logoSvg, townSearchText, townTheme, townUrl } from './brand.js';
+import { groupByState, logoSvg, pinButton, townSearchText, townTheme, townUrl } from './brand.js';
 import { formLinks } from './forms.js';
 
 export const HUB_HOSTS = new Set(['thetown.buzz', 'www.thetown.buzz', 'thetown.localhost']);
@@ -54,7 +54,7 @@ function townCard(t, snap) {
   const live = snap.length
     ? `<ul class="hub-live">${snap.map((b) => `<li class="hub-live-${b.k}">${b.html}</li>`).join('')}</ul>`
     : '<p class="hub-live-none">Live data loading</p>';
-  return `<li data-q="${esc(townSearchText(t))}">
+  return `<li data-q="${esc(townSearchText(t))}" data-pin-town="${esc(t.id)}">
         <a class="hub-town" href="${esc(townUrl(t))}">
           <span class="hub-town-logo" data-palette="${townTheme(t)}">${logoSvg(t, { cls: 'logo', width: 150, height: 66 })}</span>
           <span class="hub-town-body">
@@ -63,6 +63,7 @@ function townCard(t, snap) {
             <span class="hub-town-go"><span>Open ${esc(site)}</span><small>${esc(host)}</small></span>
           </span>
         </a>
+        ${pinButton(t)}
       </li>`;
 }
 
@@ -73,7 +74,11 @@ export function renderHub(text, towns, snapFor) {
     logo: hubLogo({ cls: 'logo', width: 132, height: 58 }),
     townCount: String(list.length),
     // Grouped by state (A-Z, towns A-Z in each); towns.js filters them with the search box.
-    towns: groupByState(list).map((g) => `<section class="hub-state" data-group>
+    // The empty Pinned section on top is filled by towns.js from the visitor's pins.
+    towns: `<section class="hub-state" data-group data-pinned hidden>
+      <h3 class="hub-state-h">Pinned</h3>
+      <ul class="hub-towns"></ul>
+      </section>\n      ` + groupByState(list).map((g) => `<section class="hub-state" data-group>
       <h3 class="hub-state-h">${esc(g.state)}</h3>
       <ul class="hub-towns">
       ${g.towns.map((t) => townCard(t, snapFor(t))).join('\n      ')}
