@@ -33,7 +33,7 @@ const privacy = `
 <h3>Alerts on your phone</h3>
 <p>If you turn on alerts, your browser gives us an anonymous delivery address from its push service (Apple, Google or Mozilla, depending on your browser) and we store it with the town you chose. It does not include your name, email or phone number. Turn alerts off, or remove the site's notification permission, and we delete it. We also delete addresses that stop working.</p>
 <h3>Feedback and suggestions</h3>
-<p>The Feedback, Report a problem and Suggest buttons open forms hosted by ClickUp. Whatever you type there (and your email, if you choose to give it) goes to ClickUp and to us, and is covered by <a href="https://clickup.com/terms/privacy" target="_blank" rel="noopener">ClickUp's privacy policy</a> as well as this one. If you email us, we receive your email address and message. We use these only to answer you and to improve the Service.</p>
+<p>The Feedback, Report a problem and Suggest buttons open forms run for us by a form provider. Whatever you type there (and your email, if you choose to give it) comes to us through that provider, which handles it only to deliver it to us. If you email us, we receive your email address and message. We use these only to answer you and to improve the Service.</p>
 <h3>Editor and admin accounts</h3>
 <p>People who help run town sites have accounts. For them we store a name, an email address, a hashed password (never the password itself), which towns they edit, and a sign-in cookie that keeps them signed in. Visitors never need an account.</p>
 <h3>If we add email sign-up</h3>
@@ -49,7 +49,7 @@ const privacy = `
 <p>When you follow a link to a source, a map or a business, you leave the Service and that site's own privacy policy applies.</p>
 
 <h2>How we use it, and who else gets it</h2>
-<p>We use the information above only to run, secure and improve the Service and to answer you. We do not sell it, rent it, or share it for advertising. We share it only with the companies that help us run the Service (our hosting provider Hetzner, ClickUp for forms, and, if we add email, an email delivery service), when the law requires it, or to protect the Service and its users. If the Service is ever sold or transferred, this policy will still apply to what we already hold.</p>
+<p>We use the information above only to run, secure and improve the Service and to answer you. We do not sell it, rent it, or share it for advertising. We share it only with the companies that help us run the Service (our hosting provider, our form provider and, if we add email, an email delivery service), when the law requires it, or to protect the Service and its users. If the Service is ever sold or transferred, this policy will still apply to what we already hold.</p>
 <p>Sponsored listings are paid for by businesses, but sponsors get no information about you. We may tell a sponsor how many times their listing was viewed or tapped, never who tapped it.</p>
 
 <h2>Children</h2>
