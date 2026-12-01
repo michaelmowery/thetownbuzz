@@ -1,6 +1,7 @@
 // Telluride.Buzz home screen. Polls /api/home every 60 s while visible.
 import { wxIcon, hourlyChart, dayRows, snowBars } from './wx.js?v=39';
 import { skyTile, skyPanel } from './sky.js?v=39';
+import * as motion from './motion.js?v=1';
 
 const POLL_MS = 60e3;
 const STALE_MS = { weather: 45 * 60e3, roads: 20 * 60e3, lifts: 90 * 60e3, events: 6 * 3600e3 };
@@ -38,16 +39,23 @@ function eventTime(t) {
 const ICON_ALERT = '<svg class="alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>';
 
 // ---------- render: alerts ----------
+const shownAlerts = new Set(); // alerts already on screen, so only new ones slide in
+/** Draws the alert banners; returns how many weren't on screen before. */
 function renderAlerts(alerts) {
   const el = $('#alerts');
+  let fresh = 0;
   el.innerHTML = alerts.map((a) => {
     const link = safeUrl(a.link);
-    return `<details class="alert ${a.severity >= 2 ? '' : 'notice'}">
+    const key = `${a.sourceLabel}|${a.title}`;
+    const isNew = !shownAlerts.has(key);
+    if (isNew) { shownAlerts.add(key); fresh++; }
+    return `<details class="alert ${a.severity >= 2 ? 'severe' : 'notice'}${isNew ? ' is-new' : ''}">
       <summary>${ICON_ALERT}<div><div class="alert-title">${esc(a.title)}</div>
         <div class="alert-meta">${esc(a.sourceLabel)} · ${ago(a.publishedAt)}${a.expiresAt ? ` · until ${esc(eventTime(a.expiresAt))}` : ''}</div></div></summary>
       <div class="alert-body">${esc(a.summary || '')}${link ? `\n\n<a href="${esc(link)}" target="_blank" rel="noopener">Read at ${esc(a.sourceLabel)} ↗</a>` : ''}</div>
     </details>`;
   }).join('');
+  return fresh;
 }
 
 // ---------- render: tiles ----------
@@ -219,11 +227,12 @@ function setHidden(key, hide) {
 // Feed topics the person hid ("feed-roads" etc.). The filtered views from a panel still show everything.
 const shownInFeed = (p) => state.filter || !hidden().has(`feed-${p.category}`);
 
-function renderFeed(items) {
+/** Draws the feed. Posts whose ids are in `fresh` (new since the last poll) glow in. */
+function renderFeed(items, fresh = null) {
   state.feed = items;
   const el = $('#feed');
   const visible = items.filter(shownInFeed);
-  el.innerHTML = visible.length ? visible.map(postHtml).join('')
+  el.innerHTML = visible.length ? visible.map((p) => fresh?.has(p.id) ? postHtml(p).replace('<li class="post ', '<li class="post is-new ') : postHtml(p)).join('')
     : `<li class="empty">${items.length ? 'Nothing here from the topics you chose. Change them in Preferences.' : 'No posts yet. New items appear here as sources update.'}</li>`;
   $('#more').hidden = items.length < 40;
 }
@@ -273,15 +282,33 @@ async function refresh() {
     const r = await fetch('/api/home', { cache: 'no-store' });
     if (!r.ok) throw new Error(r.status);
     const data = await r.json();
+    const first = !state.data;
+    // Before redrawing: the tile numbers and contents, so changes can be animated.
+    const numbers = motion.readNumbers();
+    const bodies = {};
+    document.querySelectorAll('.tile[data-tile]').forEach((el) => { bodies[el.dataset.tile] = $('[data-body]', el).innerHTML; });
+    // Posts we haven't shown before (none count as new on the first load).
+    const freshPosts = new Set();
+    for (const p of data.feed || []) { if (!first && !state.seen.has(p.id)) freshPosts.add(p.id); state.seen.add(p.id); }
     state.data = data;
     state.lastOk = Date.now();
-    renderAlerts(data.alerts || []);
+    const freshAlerts = renderAlerts(data.alerts || []);
     const t = data.tiles || {};
     renderWeather(t.weather); renderRoads(t.roads); renderLifts(t.lifts); renderEvents(data.events); renderSky(data.sky);
     for (const name of ['weather', 'roads', 'lifts']) tileAge(name, t[name]);
     tileAge('events', null);
-    if (!state.filter) renderFeed(data.feed || []);
+    if (!state.filter) renderFeed(data.feed || [], freshPosts);
     renderPanel();
+    try {
+      motion.sweep();
+      if (first) { motion.tilesIn(); motion.bee(); } else {
+        motion.countUp(numbers);
+        motion.sheen(Object.keys(bodies).filter((n) => n !== 'sky' && $(`.tile[data-tile="${n}"] [data-body]`).innerHTML !== bodies[n]));
+        const shown = state.filter ? 0 : (data.feed || []).filter((p) => freshPosts.has(p.id) && shownInFeed(p)).length;
+        if (shown || freshAlerts) motion.ping();
+        motion.newPostsButton(shown);
+      }
+    } catch { /* animations are decoration only */ }
   } catch {
     // Network or server hiccup: leave the last good screen up, status shows staleness.
   }
@@ -976,6 +1003,7 @@ function showTab(which, scroll = false) {
   if (scroll) $('.feed-wrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
   // Keep the picked tab in view when the tab row scrolls sideways on a phone.
   document.getElementById(`tab-${which}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  motion.placeTabInk();
 }
 function tabFromHash(scroll) {
   let id = decodeURIComponent(location.hash.slice(1));
@@ -1003,3 +1031,4 @@ document.querySelectorAll('.tabs [role=tab]').forEach((t, i, all) => t.addEventL
 }));
 window.addEventListener('hashchange', () => tabFromHash(true));
 tabFromHash(false);
+motion.placeTabInk();
