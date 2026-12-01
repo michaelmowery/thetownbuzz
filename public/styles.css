@@ -96,6 +96,20 @@ a.push-btn { display: inline-block; text-decoration: none; }
 .suggest-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 6px; }
 .suggest-btn { padding: 9px 16px; font-size: 14px; }
 .prefs-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+/* Pin star (towns.js): outline when off, filled amber when pinned. */
+.town-groups li[data-pin-town] { display: flex; align-items: center; gap: 2px; }
+.town-groups li[data-pin-town] > .town-opt { flex: 1; min-width: 0; }
+.town-pin { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink-2); cursor: pointer; }
+.town-pin[hidden] { display: none; }
+.town-pin svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.town-pin:hover, .town-pin:focus-visible { background: var(--cream); color: var(--ink); outline: none; }
+.town-pin:focus-visible { box-shadow: 0 0 0 2px var(--amber); }
+.town-pin[aria-pressed="true"] { color: var(--amber); }
+.town-pin[aria-pressed="true"] svg { fill: currentColor; }
+.hub-towns li[data-pin-town] { position: relative; }
+.hub-towns .town-pin { position: absolute; top: 8px; right: 8px; color: #f6efe2; background: rgba(0, 0, 0, .18); }
+.hub-towns .town-pin:hover, .hub-towns .town-pin:focus-visible { background: rgba(0, 0, 0, .32); color: #fff; }
+.hub-towns .town-pin[aria-pressed="true"] { color: var(--amber); }
 .town-txt { display: grid; gap: 2px; line-height: 1.25; min-width: 0; }
 .town-txt strong { font-weight: 600; }
 .town-txt small { color: var(--ink-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

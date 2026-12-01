@@ -115,3 +115,74 @@
     });
   }
 })();
+
+// Pinned towns: a star on each town (header picker and thetown.buzz) pins it, and
+// pinned towns move to a "Pinned" group on top. Pins live in one small cookie on
+// thetown.buzz, so every town site and the hub see the same pins on this device.
+// Settings (app.js) edits them through window.BUZZ_PINS.
+(() => {
+  const NAME = 'buzz-pins';
+  const read = () => {
+    const m = document.cookie.match(/(?:^|;\s*)buzz-pins=([^;]*)/);
+    let v = '';
+    try { v = m ? decodeURIComponent(m[1]) : ''; } catch { /* bad cookie: no pins */ }
+    return [...new Set(v.split('.').filter((id) => /^[a-z0-9-]+$/.test(id)))];
+  };
+  const write = (ids) => {
+    const host = location.hostname;
+    // Shared by every *.thetown.buzz site; local test addresses keep it to themselves.
+    const domain = /(^|\.)thetown\.buzz$/.test(host) ? '; Domain=thetown.buzz' : '';
+    const secure = location.protocol === 'https:' ? '; Secure' : '';
+    const age = ids.length ? 400 * 86400 : 0;
+    try { document.cookie = `${NAME}=${ids.join('.')}; Path=/; Max-Age=${age}; SameSite=Lax${domain}${secure}`; } catch { /* cookies blocked */ }
+    window.dispatchEvent(new Event('buzz-pins'));
+  };
+  const set = (id, on) => {
+    const ids = read().filter((x) => x !== id);
+    if (on) ids.push(id);
+    write(ids);
+  };
+  window.BUZZ_PINS = { list: read, has: (id) => read().includes(id), set };
+
+  // Each town remembers where it started, so unpinning puts it back in its state.
+  const items = [...document.querySelectorAll('[data-pin-town]')];
+  items.forEach((li, i) => { li.pinHome = li.parentElement; li.pinOrder = i; });
+  const nameOf = (li) => (li.querySelector('strong')?.textContent || '').trim();
+  function arrange() {
+    const pins = new Set(read());
+    for (const group of document.querySelectorAll('[data-pinned]')) {
+      const root = group.parentElement;
+      const list = group.querySelector('ul');
+      const mine = items.filter((li) => root.contains(li));
+      for (const li of mine) {
+        const on = pins.has(li.dataset.pinTown);
+        const btn = li.querySelector('[data-pin]');
+        if (btn) {
+          btn.setAttribute('aria-pressed', String(on));
+          const name = nameOf(li).replace(/,.*/, '');
+          btn.setAttribute('aria-label', `${on ? 'Unpin' : 'Pin'} ${name}`);
+          btn.title = on ? `Unpin ${name}` : `Pin ${name} to the top`;
+        }
+        if (!on && li.parentElement === list) {
+          const next = [...li.pinHome.children].find((x) => x.pinOrder > li.pinOrder);
+          li.pinHome.insertBefore(li, next || null);
+        }
+      }
+      mine.filter((li) => pins.has(li.dataset.pinTown)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+        .forEach((li) => list.appendChild(li));
+      for (const g of root.querySelectorAll('[data-group]')) g.hidden = !g.querySelector('[data-q]:not([hidden])');
+    }
+  }
+  items.forEach((li) => { const b = li.querySelector('[data-pin]'); if (b) b.hidden = false; });
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pin]');
+    if (!btn) return;
+    e.preventDefault();
+    set(btn.dataset.pin, btn.getAttribute('aria-pressed') !== 'true');
+    btn.focus({ preventScroll: true });
+  });
+  window.addEventListener('buzz-pins', arrange);
+  // Coming back from another town site (back button): its pins may have changed.
+  window.addEventListener('pageshow', (e) => { if (e.persisted) arrange(); });
+  arrange();
+})();

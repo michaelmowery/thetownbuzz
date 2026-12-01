@@ -29,7 +29,7 @@ const privacy = `
 <h3>Server logs</h3>
 <p>Like any website, our server sees your IP address, browser type and the page you asked for. We keep these logs for a short time to keep the Service running and secure (for example, to stop abuse), and then delete them.</p>
 <h3>Settings on your device</h3>
-<p>Your preferences (color theme, hidden tiles, your chosen town, places you picked to compare) are saved in your own browser's storage. They never leave your device, and clearing your browser's site data removes them.</p>
+<p>Your preferences (color theme, hidden tiles, your chosen town, places you picked to compare) are saved in your own browser's storage and never leave your device. Towns you pin are kept in one small cookie on thetown.buzz so every town site shows the same pins. It holds only town names; your browser sends it with each page request, and we don't use it to track you. Clearing your browser's site data removes all of these.</p>
 <h3>Alerts on your phone</h3>
 <p>If you turn on alerts, your browser gives us an anonymous delivery address from its push service (Apple, Google or Mozilla, depending on your browser) and we store it with the town you chose. It does not include your name, email or phone number. Turn alerts off, or remove the site's notification permission, and we delete it. We also delete addresses that stop working.</p>
 <h3>Feedback and suggestions</h3>

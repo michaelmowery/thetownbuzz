@@ -504,6 +504,12 @@ test('town picker and hub: grouped by state A-Z, towns A-Z, searchable', async (
   assert.match(html, /data-town-search/);
   assert.ok(html.indexOf('>Colorado<') < html.indexOf('>New Mexico<') && html.indexOf('>New Mexico<') < html.indexOf('>Utah<'));
   assert.ok(html.indexOf('Durango, CO') < html.indexOf('Telluride, CO'));
+  // Pinned towns: an empty Pinned group first (towns.js fills it) and a star per town, hidden without JavaScript.
+  assert.ok(html.indexOf('data-pinned') < html.indexOf('>Colorado<'));
+  assert.match(html, /<li class="town-group" data-group data-pinned hidden><p class="town-state">Pinned<\/p>/);
+  assert.match(html, /<li data-q="[^"]*" data-pin-town="durango">/);
+  assert.match(html, /<button type="button" class="town-pin" data-pin="durango" aria-pressed="false" aria-label="Pin Durango"[^>]* hidden>/);
+  assert.equal(html.match(/class="town-pin"/g).length, towns.length);
 });
 
 test('roads: NMRoads (New Mexico) feeds the Roads tile, picks highways and shows its fine print', async () => {

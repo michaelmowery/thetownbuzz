@@ -16,6 +16,9 @@ test('hub page lists every town with its address and fills every placeholder', (
   assert.match(out, /href="https:\/\/telluride\.thetown\.buzz"/);
   assert.match(out, /href="https:\/\/durango\.thetown\.buzz"/);
   assert.ok(!/durango\.buzz/i.test(out), 'must not imply we own durango.buzz');
+  // Pinned section first (filled by towns.js), and a pin star on every town card.
+  assert.ok(out.indexOf('data-pinned') < out.indexOf('data-pin-town='));
+  assert.equal(out.match(/class="town-pin" data-pin=/g).length, towns.length);
 });
 
 test('snapshot shows weather, new snow and alerts, and skips missing data', () => {
