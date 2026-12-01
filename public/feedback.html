@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en" data-town="{{townId}}" data-town-theme="{{townTheme}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{pageTitle}} · {{site}}</title>
+  <meta name="description" content="{{pageDescription}}">
+  {{seo}}
+  <meta name="theme-color" content="{{themeColor}}">
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@500;700&family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/styles.css?v=43">
+  <script src="/theme.js?v=39"></script>
+  <script src="/towns.js?v=39" defer></script>
+  <script src="/feedback.js?v=1" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand-wrap">
+      <a class="brand" href="/" id="brand" aria-label="{{site}} home">{{logo}}</a>
+      {{townMenu}}
+    </div>
+    <a class="back" href="/">← Back</a>
+  </header>
+
+  <main class="about fb">
+    <h1>Tell us</h1>
+    <p class="lede">Spot something wrong, missing or out of date? Know a place we should list, or a town we should add? Send it here. It comes straight to the people who run {{site}}.</p>
+
+    <form id="fb-form" class="fb-form" novalidate>
+      <label for="fb-kind">What is it about?</label>
+      <select id="fb-kind" name="kind">
+        <option value="feedback">General feedback</option>
+        <option value="problem">Report a problem</option>
+        <option value="resource">Suggest a local resource</option>
+        <option value="town">Suggest a new town</option>
+      </select>
+
+      <label for="fb-message">Your message</label>
+      <p class="fb-hint" id="fb-hint">What did you see, and roughly when?</p>
+      <textarea id="fb-message" name="message" rows="7" maxlength="4000" required aria-describedby="fb-hint"></textarea>
+
+      <div class="fb-row">
+        <div>
+          <label for="fb-name">Name <span class="fb-opt">(optional)</span></label>
+          <input id="fb-name" name="name" type="text" maxlength="100" autocomplete="name">
+        </div>
+        <div>
+          <label for="fb-email">Email <span class="fb-opt">(optional, if you'd like a reply)</span></label>
+          <input id="fb-email" name="email" type="email" maxlength="200" autocomplete="email">
+        </div>
+      </div>
+
+      <div class="fb-hp" aria-hidden="true"><label for="fb-website">Leave this empty</label><input id="fb-website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
+
+      <p class="error fb-error" id="fb-error" role="alert"></p>
+      <button type="submit" class="push-btn fb-send" id="fb-send">Send</button>
+      <p class="muted fb-note">We keep what you send on our own server and use it only to improve {{site}} and to answer you. See our <a href="/privacy">Privacy Policy</a>. Not for emergencies: call 911.</p>
+    </form>
+
+    <div id="fb-done" class="fb-done" role="status" hidden>
+      <h2>Thanks, we got it.</h2>
+      <p>We read everything that comes in. If you left an email and it needs a reply, we'll write back.</p>
+      <p><a href="/">Back to {{site}}</a> · <a href="/feedback" id="fb-again">Send another</a></p>
+    </div>
+  </main>
+
+  <footer class="foot">
+    <p class="fine"><a href="/">Home</a> · {{legalLinks}} · Not for emergencies: call 911.</p>
+    <p class="fine build">{{buildLabel}}</p>
+  </footer>
+</body>
+</html>

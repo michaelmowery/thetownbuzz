@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@500;700&family=Inter:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="/styles.css?v=42">
+  <link rel="stylesheet" href="/styles.css?v=43">
   <script src="/theme.js?v=39"></script>
   <script src="/towns.js?v=39" defer></script>
 </head>
@@ -50,12 +50,12 @@
     <h2>Alerts on your phone</h2>
     <p>Tap <strong>Turn on alerts</strong> on the home page to get a notification for winter storm warnings, road closures and county emergencies. On iPhone, first add {{site}} to your Home Screen (Share, then Add to Home Screen). We store only the anonymous address your browser gives us to deliver the alert. No account, no email.</p>
     <h2>Privacy</h2>
-    <p>{{site}} counts visits so we know which towns, tabs and sources people use. We run our own counter (Umami) on our own server: no cookies, no accounts, no ads, nothing sold or shared, and no way to tell who you are. Your browser's Do Not Track setting turns it off.</p>
+    <p>{{site}} counts visits so we know which towns, tabs and sources people use. We run our own counter (Umami) on our own server: no cookies, no accounts, no ads, nothing sold or shared, and no way to tell who you are. Your browser's Do Not Track setting turns it off. Details are in our <a href="/privacy">Privacy Policy</a>; see also the <a href="/terms">Terms of Use</a>.</p>
 
     <h2>Spot a problem?</h2>
     <p>If something is wrong, missing or out of date, please tell us. Include what you saw and roughly when.</p>
-    <!-- Form links: src/forms.js. Email: brand.feedbackEmail in town Settings. -->
-    <p class="suggest-row"><a class="push-btn feedback" id="feedback" href="{{feedbackUrl}}" target="_blank" rel="noopener">Send feedback</a> <a class="res-btn" href="{{supportUrl}}" target="_blank" rel="noopener">Report a problem</a></p>
+    <!-- Form links: src/forms.js (our own /feedback). Email: brand.feedbackEmail in town Settings. -->
+    <p class="suggest-row"><a class="push-btn feedback" id="feedback" href="{{feedbackUrl}}">Send feedback</a> <a class="res-btn" href="{{supportUrl}}">Report a problem</a></p>
     <p class="muted">Or email <a href="mailto:{{feedbackEmail}}?subject={{feedbackSubject}}">{{feedbackEmail}}</a>.</p>
 
     <h2>Fine print</h2>
@@ -64,7 +64,7 @@
   </main>
 
   <footer class="foot">
-    <p class="fine"><a href="/">Home</a> · <a href="/essentials">Essentials</a> · <a href="/food-drink">Food &amp; drink</a> · <a href="/shops">Shops</a> · <a href="/lodging">Lodging</a> · <a href="{{feedbackUrl}}" target="_blank" rel="noopener">Feedback</a> · <a href="{{supportUrl}}" target="_blank" rel="noopener">Report a problem</a> · Not for emergencies: call 911.</p>
+    <p class="fine"><a href="/">Home</a> · <a href="/essentials">Essentials</a> · <a href="/food-drink">Food &amp; drink</a> · <a href="/shops">Shops</a> · <a href="/lodging">Lodging</a> · <a href="{{feedbackUrl}}">Feedback</a> · <a href="{{supportUrl}}">Report a problem</a> · {{legalLinks}} · Not for emergencies: call 911.</p>
     <p class="fine build">{{buildLabel}}</p>
   </footer>
 </body>

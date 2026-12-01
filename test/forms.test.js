@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { feedbackUrl, formLinks, FORMS, KIND } from '../src/forms.js';
+import { feedbackUrl, formLinks } from '../src/forms.js';
 import { renderTemplate } from '../src/brand.js';
 import { renderHub } from '../src/hub.js';
 
@@ -11,22 +11,19 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const page = (f) => fs.readFileSync(path.join(root, 'public', f), 'utf8');
 const town = { id: 'fortcollins', name: 'Fort Collins', state: 'CO', hostnames: ['fortcollins.thetown.buzz'], brand: {}, sources: [] };
 
-test('pre-filled links match the ones tested in ClickUp', () => {
-  assert.equal(feedbackUrl({ kind: KIND.resource, town: 'Fort Collins' }),
-    'https://forms.clickup.com/8533149/f/84d4x-17611/V0NYLRDN8M8Z4EBVID?What%20are%20you%20sharing%3F=Suggest%20a%20local%20resource&Which%20town%3F=Fort%20Collins');
-  assert.equal(formLinks().suggestTownUrl,
-    'https://forms.clickup.com/8533149/f/84d4x-17611/V0NYLRDN8M8Z4EBVID?What%20are%20you%20sharing%3F=Suggest%20a%20new%20town');
-  assert.equal(formLinks('X').supportUrl, FORMS.support);
+test('form links go to our own /feedback page', () => {
+  assert.equal(feedbackUrl(), '/feedback');
+  assert.equal(feedbackUrl({ kind: 'resource' }), '/feedback?kind=resource');
+  assert.deepEqual(formLinks(), { suggestUrl: '/feedback?kind=resource', suggestTownUrl: '/feedback?kind=town', feedbackUrl: '/feedback', supportUrl: '/feedback?kind=problem' });
 });
 
-test('town pages link the forms in a new tab, with the town display name', () => {
-  for (const f of ['index.html', 'guide.html', 'resources.html']) {
+test('town pages link the form on the same tab, no third-party forms', () => {
+  for (const f of ['index.html', 'guide.html', 'resources.html', 'about.html']) {
     const out = renderTemplate(page(f), '.html', town, [town]);
-    assert.match(out, /Suggest a resource/, f);
-    assert.ok(out.includes('Which%20town%3F=Fort%20Collins'), f);
-    assert.ok(out.includes(FORMS.support), f);
+    assert.ok(out.includes('href="/feedback?kind=problem"'), f);
+    assert.ok(!/clickup/i.test(out), f);
     assert.ok(!/\{\{\w+\}\}/.test(out), f);
-    for (const a of out.match(/<a [^>]*forms\.clickup\.com[^>]*>/g)) assert.match(a, /target="_blank" rel="noopener"/, f);
+    for (const a of out.match(/<a [^>]*href="\/feedback[^>]*>/g)) assert.ok(!a.includes('_blank'), f);
   }
   const idx = renderTemplate(page('index.html'), '.html', town, [town]);
   assert.match(idx, /Don't see your town\? <strong>Suggest a town<\/strong>/);
@@ -35,7 +32,6 @@ test('town pages link the forms in a new tab, with the town display name', () =>
 
 test('hub links Suggest a town to the form', () => {
   const out = renderHub(page('hub.html'), [town], () => []);
-  assert.ok(out.includes('Suggest%20a%20new%20town'));
-  assert.match(out, /Don't see your town\?/);
+  assert.ok(out.includes('href="/feedback?kind=town"'));
   assert.ok(!/\{\{\w+\}\}/.test(out));
 });
