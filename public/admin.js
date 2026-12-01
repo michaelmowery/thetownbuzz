@@ -210,7 +210,9 @@ async function route() {
   if (path.startsWith('setup=')) { await setupPage(path.slice(6)); return; }
   const [page, a, b] = path.split('/').map(decodeURIComponent);
   try {
-    ME = (await api('/me')).me;
+    const meRes = await api('/me');
+    ME = meRes.me;
+    setFeedbackCount(meRes.feedbackNew);
   } catch { return; }
   $('#login').hidden = true;
   $('#setup').hidden = true;
@@ -220,7 +222,7 @@ async function route() {
   $('#who').textContent = ME.kind === 'person' ? `${ME.name} · ${ME.role === 'admin' ? 'Admin' : 'Editor'}` : '';
   document.querySelectorAll('[data-nav]').forEach((n) => n.toggleAttribute('aria-current',
     (n.dataset.nav === 'towns' && /^(towns|new-town)$/.test(page)) || (n.dataset.nav === 'admin-settings' && page === 'admin-settings')
-    || (n.dataset.nav === 'people' && page === 'people')));
+    || (n.dataset.nav === 'people' && page === 'people') || (n.dataset.nav === 'feedback' && page === 'feedback')));
   // Editors: pages for the whole admin send them back to their town.
   if (!isAdmin() && /^(towns|new-town|people)$/.test(page)) { location.replace('#feeds'); return; }
   try {
@@ -237,6 +239,7 @@ async function route() {
     } else if (page === 'towns') await townsPage();
     else if (page === 'admin-settings') await (isAdmin() ? adminSettingsPage() : myAccountPage());
     else if (page === 'people') await peoplePage();
+    else if (page === 'feedback') await feedbackPage(query);
     else if (page === 'new-town') await townPage(null);
     else if (page === 'town') { town = a; tab = 'settings'; await townPage(a); }
     else if (page === 'source') { town = a; tab = 'feeds'; await sourcePage(a, b); }
@@ -2035,4 +2038,52 @@ async function peoplePage(flash = null) {
     people.length ? h('div', { class: 'card' }, h('ul', { class: 'towns-list people-list' }, ...people.map(row)))
       : h('div', { class: 'card' }, h('p', { class: 'muted' }, 'Nobody yet. Add a person to get a setup link you can send them.')),
   );
+}
+
+// ---------- feedback inbox ----------
+// Messages sent with the site's own form (/feedback on every town site and thetown.buzz).
+const FB_KIND = { feedback: 'Feedback', problem: 'Problem', resource: 'Suggested place', town: 'Suggested town' };
+function setFeedbackCount(n) {
+  const el = document.getElementById('feedback-count');
+  if (!el) return;
+  el.hidden = !n;
+  el.textContent = n ? String(n) : '';
+}
+
+async function feedbackPage(query = '') {
+  const status = new URLSearchParams(query).get('status') || 'new';
+  const { items, towns } = await api(`/feedback${status === 'all' ? '' : `?status=${status}`}`);
+  const byId = Object.fromEntries(towns.map((t) => [t.id, t]));
+  const townName = (id) => (id === 'hub' ? 'thetown.buzz' : byId[id] ? townLabel(byId[id]) : id);
+  const siteOf = (id) => (id === 'hub' ? 'https://thetown.buzz' : (byId[id]?.url || '').replace(/\/$/, ''));
+  const when = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+  const act = async (path, body) => {
+    try { const r = await api(path, body); setFeedbackCount(r.feedbackNew); feedbackPage(query); } catch (x) { alertBox(x.message); }
+  };
+  const row = (f) => h('li', { class: `fb-item ${f.status}` },
+    h('div', { class: 'row spread' },
+      h('span', {}, h('span', { class: `pill ${f.kind === 'problem' ? 'off' : 'kind'}` }, FB_KIND[f.kind] || f.kind), ' ',
+        h('strong', {}, townName(f.town))),
+      h('span', { class: 'muted small' }, `${when(f.createdAt)} · ${ago(f.createdAt)}`)),
+    h('p', { class: 'fb-msg' }, f.message),
+    (f.name || f.email || f.page) ? h('p', { class: 'muted small' },
+      f.name ? `From ${f.name}` : 'From someone',
+      f.email ? [' · ', h('a', { href: `mailto:${f.email}?subject=${encodeURIComponent('Re: your feedback')}` }, f.email)] : ' · no email',
+      f.page ? [' · on ', h('a', { href: siteOf(f.town) + f.page, target: '_blank', rel: 'noopener' }, f.page)] : null) : null,
+    h('div', { class: 'row' },
+      f.status === 'new'
+        ? h('button', { type: 'button', class: 'small', onclick: () => act('/feedback/status', { id: f.id, status: 'done' }) }, 'Mark done')
+        : h('button', { type: 'button', class: 'secondary small', onclick: () => act('/feedback/status', { id: f.id, status: 'new' }) }, 'Mark new'),
+      h('button', { type: 'button', class: 'danger small', onclick: () => {
+        if (confirm('Delete this message for good?')) act('/feedback/delete', { id: f.id });
+      } }, 'Delete')));
+
+  const tab = (k, label) => h('a', { href: `#feedback?status=${k}`, class: 'town-tab', 'aria-current': k === status ? 'page' : null }, label);
+  view.replaceChildren(
+    h('h1', {}, 'Feedback'),
+    h('p', { class: 'muted' }, "Messages from the Feedback, Report a problem and Suggest buttons on the sites. They're kept on this server only. Mark one done when it's handled."),
+    h('nav', { class: 'town-tabs' }, tab('new', 'New'), tab('done', 'Done'), tab('all', 'All')),
+    items.length ? h('ul', { class: 'fb-list' }, ...items.map(row))
+      : h('div', { class: 'card' }, h('p', { class: 'muted' }, status === 'new' ? 'Nothing new. You’re all caught up.' : 'No messages here yet.')));
 }

@@ -5,6 +5,7 @@
 // from the same database the town pages use. Town sites stay on their own
 // addresses (telluride.buzz, durango.thetown.buzz); thetown.buzz/<town> redirects
 // there, per the subdomain-per-town decision (2026-11-21).
+import { legalLinks } from './legal.js';
 import { buildInfo } from './version.js';
 import { groupByState, logoSvg, townSearchText, townTheme, townUrl } from './brand.js';
 import { formLinks } from './forms.js';
@@ -80,11 +81,12 @@ export function renderHub(text, towns, snapFor) {
       </section>`).join('\n      '),
     feedbackEmail: esc(list.find((t) => t.brand?.feedbackEmail)?.brand.feedbackEmail || 'telluridebuzz@gmail.com'),
     feedbackSubject: encodeURIComponent('Buzz for my town'),
-    // ClickUp forms (src/forms.js); the hub has no town, so nothing to pre-fill but the kind.
+    // Feedback form links (src/forms.js): /feedback on thetown.buzz itself.
     suggestTownUrl: esc(formLinks().suggestTownUrl),
     feedbackUrl: esc(formLinks().feedbackUrl),
     supportUrl: esc(formLinks().supportUrl),
     buildLabel: esc(buildInfo.label),
+    legalLinks: legalLinks(),
   };
   return text.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in v ? v[k] : m));
 }

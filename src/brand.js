@@ -7,6 +7,7 @@
 // "thetown" style: town name beside the circle, "thetown" stacked above ".buzz"
 // inside it, so no logo implies we own that town's .buzz domain.
 
+import { LEGAL, legalLinks } from './legal.js';
 import { buildInfo } from './version.js';
 import { ADAPTERS } from './adapters.js';
 import { DEFAULT_DISCLAIMER } from './sources/cdot.js';
@@ -160,7 +161,7 @@ export function townMenu(town, towns) {
       </ul>
       <p class="town-none" data-none hidden>No towns match.</p>
       <a class="town-all" href="https://thetown.buzz">See all towns at <strong>thetown.buzz</strong></a>
-      <a class="town-suggest" href="${esc(formLinks().suggestTownUrl)}" target="_blank" rel="noopener">Don't see your town? <strong>Suggest a town</strong></a>
+      <a class="town-suggest" href="${esc(formLinks().suggestTownUrl)}">Don't see your town? <strong>Suggest a town</strong></a>
     </nav>`;
 }
 
@@ -215,8 +216,8 @@ export function brandValues(town, towns = [town]) {
     notAffiliated: b.notAffiliated || 'the agencies and businesses whose information it shows',
     feedbackEmail: b.feedbackEmail || 'telluridebuzz@gmail.com',
     feedbackSubject: encodeURIComponent(`${site} feedback`),
-    // ClickUp forms (src/forms.js), pre-filled with this town's display name.
-    ...formLinks(town.name),
+    // Feedback form links (src/forms.js): our own /feedback page.
+    ...formLinks(),
     // Tiles with no source are left out (a town without state roads or a ski resort),
     // and a DOT's disclaimer shows only where that DOT's data does.
     bodyClass: tileGaps(town),
@@ -225,11 +226,12 @@ export function brandValues(town, towns = [town]) {
     resources: '', eat: '', shop: '', stay: '', // filled per request by the server (index and resources pages)
     seo: '', guideNav: '', feedSnapshot: '', notices: '', // search tags, guide links and first-paint posts (see seo.js)
     pageTitle: site, pageDescription: '', h1: town.name, lede: '',
+    legalLinks: legalLinks(), legalUpdated: LEGAL.lastUpdated, legalBody: '', // footer links and /privacy, /terms, /acceptable-use (legal.js)
   };
 }
 
 // Values that are already markup (or URL-encoded) and must not be escaped again.
-const RAW = new Set(['logo', 'townMenu', 'aboutSources', 'feedbackSubject', 'resources', 'eat', 'shop', 'stay', 'seo', 'guideNav', 'feedSnapshot', 'notices', 'roadsDisclaimer', 'aboutRoadsFine']);
+const RAW = new Set(['logo', 'townMenu', 'aboutSources', 'feedbackSubject', 'resources', 'eat', 'shop', 'stay', 'seo', 'guideNav', 'feedSnapshot', 'notices', 'roadsDisclaimer', 'aboutRoadsFine', 'legalLinks', 'legalBody']);
 
 /** Fill {{name}} placeholders. HTML files get HTML escaping; JS and JSON files get string escaping. */
 export function renderTemplate(text, ext, town, towns = [town], extra = {}) {
