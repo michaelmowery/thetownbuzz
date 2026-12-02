@@ -3,7 +3,7 @@
 // address matches a pattern (e.g. "/news/"), take the link text as the headline,
 // and look for a date next to it. Undated posts keep the time we first saw them.
 import { fetchText } from '../http.js';
-import { decodeEntities, htmlToText } from '../rss.js';
+import { decodeEntities, firstImg, htmlToText } from '../rss.js';
 import { parseLocalDateTime } from '../time.js';
 import { eventEnd } from '../relevance.js';
 
@@ -109,7 +109,9 @@ export function pageToPosts(html, cfg, tz = 'America/Denver') {
       title = hs.length ? htmlToText(hs[hs.length - 1][1]).replace(/\s+/g, ' ').trim() : '';
     }
     const ok = title.length >= 12 && title.length <= 300 && !JUNK.test(title);
-    hits.push({ link, title: ok ? title : null, teaser, start: m.index, end: re.lastIndex });
+    // A card link often wraps the story's picture too.
+    const image = firstImg(m[2], link);
+    hits.push({ link, title: ok ? title : null, teaser, image, start: m.index, end: re.lastIndex });
   }
   // A post's date sits between its own links and the neighbouring posts' links.
   const byLink = new Map();
@@ -121,10 +123,17 @@ export function pageToPosts(html, cfg, tz = 'America/Denver') {
     const found = nearestDate(clean, lo, hi, h.start, h.end, tz);
     const date = found?.v || prev?.date || null;
     const end = found?.v ? found.end : prev?.end || null;
-    if (!h.title) { if (!byLink.has(h.link)) byLink.set(h.link, null); else if (prev && !prev.date) Object.assign(prev, { date, end }); return; }
-    if (!prev || h.title.length > prev.title.length) byLink.set(h.link, { link: h.link, title: h.title, date, end, summary: h.teaser || prev?.summary || null });
+    // An image-only link to the same post (a thumbnail beside the headline) still counts.
+    const image = h.image || prev?.image || null;
+    if (!h.title) {
+      if (!byLink.has(h.link)) byLink.set(h.link, h.image ? { pending: true, image: h.image } : null);
+      else if (prev && !prev.date) Object.assign(prev, { date, end });
+      if (prev && !prev.image && h.image) prev.image = h.image;
+      return;
+    }
+    if (!prev || prev.pending || h.title.length > prev.title.length) byLink.set(h.link, { link: h.link, title: h.title, date, end, summary: h.teaser || prev?.summary || null, image });
   });
-  return [...byLink.values()].filter((p) => p && (!cfg.requireDate || p.date)).slice(0, Number(cfg.max) || 20);
+  return [...byLink.values()].filter((p) => p && !p.pending && (!cfg.requireDate || p.date)).slice(0, Number(cfg.max) || 20);
 }
 
 export function webpageJob(town, cfg, { get = fetchText } = {}) {
@@ -140,7 +149,7 @@ export function webpageJob(town, cfg, { get = fetchText } = {}) {
       const events = cfg.category === 'events';
       const items = posts.map((p, i) => {
         const first = seen.get(p.link) ?? (firstRun ? now - 3 * 86400e3 - i * 3600e3 : now);
-        const item = { extId: p.link, sourceLabel: cfg.label, category: cfg.category || 'news', title: p.title, summary: p.summary || null, link: p.link };
+        const item = { extId: p.link, sourceLabel: cfg.label, category: cfg.category || 'news', title: p.title, summary: p.summary || null, link: p.link, image: p.image || null };
         if (!events) return { ...item, publishedAt: p.date ? Math.min(p.date, now) : first };
         // An events page: the date (or range) is when it happens; it leaves the feed when it ends.
         if (!p.date) return null;

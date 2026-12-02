@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { ALL_TOWNS_KEY, noticesFor, renderNotices } from './notice.js';
 import { startScheduler } from './scheduler.js';
+import { startImageFiller } from './images.js';
 import { seedDemo } from './demo.js';
 import { loadVapid, validSubscription, pushNewAlerts } from './push.js';
 import { aliasRedirect, renderTemplate, TEMPLATED, townUrl } from './brand.js';
@@ -89,6 +90,7 @@ const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'https://telluride.buzz';
 const MAX_SUBSCRIPTIONS = 5000;
 
 let scheduler = { reload() {}, runNow: () => false, stop() {} };
+let imageFiller = { stop() {} };
 if (DEMO) {
   towns.forEach((t) => seedDemo(db, t));
   log.info('DEMO mode: sample data loaded, no feeds polled');
@@ -100,6 +102,7 @@ if (DEMO) {
     try { await pushNewAlerts(db, town, vapid, VAPID_SUBJECT, { log }); } finally { pushing = false; }
   };
   scheduler = startScheduler(db, towns, { log, afterRun });
+  imageFiller = startImageFiller(db, { log });
 }
 
 // ---------- admin ----------
@@ -524,6 +527,7 @@ server.listen(PORT, () => log.info(`Buzz listening on :${PORT} (${towns.map((t) 
 function shutdown() {
   log.info('shutting down');
   scheduler.stop();
+  imageFiller.stop();
   clearInterval(backupTimer);
   server.close(() => { db.close(); process.exit(0); });
   setTimeout(() => process.exit(0), 5000).unref();

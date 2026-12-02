@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS items (
   published_at INTEGER NOT NULL,       -- epoch ms
   starts_at    INTEGER,                -- events: when it happens
   expires_at   INTEGER,                -- alerts: when it stops being active
+  image        TEXT,                   -- story picture URL; '' = looked, none found; NULL = not looked yet
   updated_at   INTEGER NOT NULL,
   active       INTEGER NOT NULL DEFAULT 1,
   UNIQUE (town_id, source, ext_id)
@@ -166,6 +167,7 @@ function migrate(db) {
   add('towns', 'status', "TEXT NOT NULL DEFAULT 'live'"); // draft | live
   add('towns', 'created_at', 'INTEGER');
   add('towns', 'updated_at', 'INTEGER');
+  add('items', 'image', 'TEXT');
   add('source_status', 'failing_since', 'INTEGER');
   add('source_status', 'last_items', 'INTEGER');
   add('resources', 'tags', 'TEXT');
@@ -179,14 +181,16 @@ function migrate(db) {
 function wrap(db) {
   const upsertItem = db.prepare(`
     INSERT INTO items (town_id, source, source_label, ext_id, category, title, summary, link,
-                       severity, published_at, starts_at, expires_at, updated_at, active)
+                       severity, published_at, starts_at, expires_at, image, updated_at, active)
     VALUES (:town_id, :source, :source_label, :ext_id, :category, :title, :summary, :link,
-            :severity, :published_at, :starts_at, :expires_at, :updated_at, 1)
+            :severity, :published_at, :starts_at, :expires_at, :image, :updated_at, 1)
     ON CONFLICT (town_id, source, ext_id) DO UPDATE SET
       source_label = excluded.source_label, category = excluded.category,
       title = excluded.title, summary = excluded.summary, link = excluded.link,
       severity = excluded.severity, published_at = excluded.published_at,
       starts_at = excluded.starts_at, expires_at = excluded.expires_at,
+      -- A source that stops sending a picture keeps the one we found (or the article's).
+      image = COALESCE(excluded.image, items.image),
       updated_at = excluded.updated_at, active = 1`);
 
   return {
@@ -388,6 +392,7 @@ function wrap(db) {
             published_at: it.publishedAt || now,
             starts_at: it.startsAt || null,
             expires_at: it.expiresAt || null,
+            image: it.image || null,
             updated_at: now,
           });
           seen.push(String(it.extId));
@@ -404,6 +409,21 @@ function wrap(db) {
         db.exec('ROLLBACK');
         throw e;
       }
+    },
+
+    /**
+     * Stories still waiting for a picture lookup (image IS NULL): recent news, town
+     * posts and events with a link, newest first. Roads, weather and alerts never have one.
+     */
+    itemsNeedingImage(limit = 6, sinceMs = 7 * 86400e3) {
+      return db.prepare(`SELECT id, town_id, link FROM items
+                         WHERE active = 1 AND image IS NULL AND link IS NOT NULL AND severity < 2
+                           AND category IN ('news', 'town', 'events') AND (published_at > ? OR starts_at > ?)
+                         ORDER BY published_at DESC LIMIT ?`).all(Date.now() - sinceMs, Date.now(), limit);
+    },
+    /** Saves a looked-up picture for every copy of that link ('' = none found). */
+    setImageForLink(link, image) {
+      db.prepare('UPDATE items SET image = ? WHERE link = ? AND image IS NULL').run(image || '', link);
     },
 
     setTile(townId, tile, data) {
@@ -439,14 +459,14 @@ function wrap(db) {
         Object.assign(params, { w: EVENT_WEIGHT, pin: PIN_SEVERITY });
       }
       return db.prepare(`SELECT id, source, source_label, category, title, summary, link, severity,
-                                published_at, starts_at, expires_at
+                                published_at, starts_at, expires_at, image
                          FROM items WHERE ${where.join(' AND ')}
                          ORDER BY ${order} LIMIT :limit OFFSET :offset`).all(params).map(rowToItem);
     },
 
     alerts(townId) {
       return db.prepare(`SELECT id, source, source_label, category, title, summary, link, severity,
-                                published_at, starts_at, expires_at
+                                published_at, starts_at, expires_at, image
                          FROM items WHERE town_id = ? AND active = 1 AND severity >= 2
                            AND (expires_at IS NULL OR expires_at > ?)
                          ORDER BY severity DESC, published_at DESC LIMIT 5`)
@@ -456,7 +476,7 @@ function wrap(db) {
     upcomingEvents(townId, limit = 4, days = 7) {
       const now = Date.now();
       return db.prepare(`SELECT id, source, source_label, category, title, summary, link, severity,
-                                published_at, starts_at, expires_at
+                                published_at, starts_at, expires_at, image
                          FROM items WHERE town_id = ? AND active = 1 AND category = 'events'
                            AND starts_at IS NOT NULL AND starts_at >= ? AND starts_at < ?
                          ORDER BY starts_at ASC LIMIT ?`)
@@ -589,6 +609,7 @@ function rowToItem(r) {
     publishedAt: r.published_at,
     startsAt: r.starts_at,
     expiresAt: r.expires_at,
+    image: r.image || null,
   };
 }
 

@@ -198,14 +198,28 @@ function renderEvents(events) {
 }
 
 // ---------- render: feed ----------
-function postHtml(p) {
+// Story pictures load straight from the publisher, lazily, with no referrer. One that
+// fails to load is removed (see the error listener on #feed). A picture several posts
+// share is a site's logo or stock image, not the story's, so it is left out.
+const IMG_CATS = new Set(['news', 'town', 'events']);
+let sharedImgs = new Set();
+function noteSharedImages(items) {
+  const n = new Map();
+  for (const p of items) if (p.image) n.set(p.image, (n.get(p.image) || 0) + 1);
+  sharedImgs = new Set([...n].filter(([, c]) => c > 1).map(([u]) => u));
+}
+const postImage = (p) => (p.image && IMG_CATS.has(p.category) && p.severity < 2 && !sharedImgs.has(p.image) ? safeUrl(p.image) : null);
+
+function postHtml(p, { featured = false } = {}) {
   const link = safeUrl(p.link);
+  const img = postImage(p);
   const now = Date.now();
   const when = p.category === 'events' && p.startsAt
     ? (p.startsAt <= now && (!p.expiresAt || p.expiresAt > now) && now - p.startsAt < 86400e3 ? 'Happening now' : eventTime(p.startsAt))
     : ago(p.publishedAt);
-  return `<li class="post sev-${p.severity}" data-id="${p.id}">
-    <div class="post-meta"><span class="src ${esc(p.category)}">${esc(p.sourceLabel)}</span><span class="cat cat-${esc(p.category)}">${esc(CATEGORY_LABEL[p.category] || '')}</span><span>·</span><time>${esc(when)}</time></div>
+  const pic = img ? `<${link ? `a href="${esc(link)}" target="_blank" rel="noopener" tabindex="-1" aria-hidden="true"` : 'div'} class="post-img ${featured ? 'feature' : 'thumb'}"><img src="${esc(img)}" alt="" loading="${featured ? 'eager' : 'lazy'}" decoding="async" referrerpolicy="no-referrer"></${link ? 'a' : 'div'}>` : '';
+  return `<li class="post sev-${p.severity}${img ? ` has-img${featured ? ' featured' : ''}` : ''}" data-id="${p.id}">
+    ${pic}<div class="post-meta"><span class="src ${esc(p.category)}">${esc(p.sourceLabel)}</span><span class="cat cat-${esc(p.category)}">${esc(CATEGORY_LABEL[p.category] || '')}</span><span>·</span><time>${esc(when)}</time></div>
     <h3 class="post-title">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}</h3>
     ${p.summary ? `<p class="post-sum">${esc(p.summary)}</p>` : ''}
     <div class="post-actions">
@@ -232,7 +246,13 @@ function renderFeed(items, fresh = null) {
   state.feed = items;
   const el = $('#feed');
   const visible = items.filter(shownInFeed);
-  el.innerHTML = visible.length ? visible.map((p) => fresh?.has(p.id) ? postHtml(p).replace('<li class="post ', '<li class="post is-new ') : postHtml(p)).join('')
+  noteSharedImages(items);
+  // The top story: the first of the top three posts with a picture gets it large.
+  const lead = visible.slice(0, 3).find((p) => postImage(p))?.id;
+  el.innerHTML = visible.length ? visible.map((p) => {
+    const html = postHtml(p, { featured: p.id === lead });
+    return fresh?.has(p.id) ? html.replace('<li class="post ', '<li class="post is-new ') : html;
+  }).join('')
     : `<li class="empty">${items.length ? 'Nothing here from the topics you chose. Change them in Preferences.' : 'No posts yet. New items appear here as sources update.'}</li>`;
   $('#more').hidden = items.length < 40;
 }
@@ -260,7 +280,8 @@ async function loadFeed(offset = 0) {
       const have = new Set(state.feed.map((p) => p.id));
       const fresh = items.filter((p) => !have.has(p.id));
       state.feed = state.feed.concat(fresh);
-      $('#feed').insertAdjacentHTML('beforeend', fresh.filter(shownInFeed).map(postHtml).join(''));
+      noteSharedImages(state.feed);
+      $('#feed').insertAdjacentHTML('beforeend', fresh.filter(shownInFeed).map((p) => postHtml(p)).join(''));
       $('#more').hidden = items.length < 40;
     } else renderFeed(items);
   } catch { /* keep what is on screen */ }
@@ -335,6 +356,14 @@ document.querySelectorAll('.feed-pill').forEach((b) => b.addEventListener('click
 $('#more').addEventListener('click', () => {
   if (state.feed.length) loadFeed(state.feed.length);
 });
+// A picture that fails to load (moved, blocked, hotlink-protected) is simply removed.
+$('#feed').addEventListener('error', (e) => {
+  if (e.target.tagName !== 'IMG') return;
+  const post = e.target.closest('.post');
+  e.target.closest('.post-img')?.remove();
+  post?.classList.remove('has-img', 'featured');
+}, true);
+
 $('#feed').addEventListener('click', (e) => {
   const b = e.target.closest('[data-expand]');
   if (!b) return;

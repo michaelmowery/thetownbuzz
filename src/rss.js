@@ -69,10 +69,73 @@ export function parseFeed(xml) {
       eventDates: tag(b, 'calendarEvent:EventDates'),
       eventTimes: tag(b, 'calendarEvent:EventTimes'),
       eventLocation: tag(b, 'calendarEvent:Location'),
+      image: feedImage(b, link),
       categories: (b.match(/<category[^>]*>([\s\S]*?)<\/category>/gi) || []).map((c) => htmlToText(unwrap(c.replace(/<\/?category[^>]*>/gi, '')))),
     });
   }
   return items;
+}
+
+/**
+ * The story's picture, if the feed gives one: media:content / media:thumbnail (Media RSS),
+ * an image enclosure, an Atom enclosure link, or the first real <img> in the post body.
+ */
+export function feedImage(block, base) {
+  const tags = block.match(/<(?:media:content|media:thumbnail|enclosure|link)\b[^>]*>/gi) || [];
+  const cands = [];
+  for (const t of tags) {
+    const url = t.match(/\b(?:url|href)=["']([^"']+)["']/i)?.[1];
+    if (!url) continue;
+    const type = t.match(/\btype=["']([^"']+)["']/i)?.[1] || '';
+    const medium = t.match(/\bmedium=["']([^"']+)["']/i)?.[1] || '';
+    const name = t.match(/^<([\w:]+)/)[1].toLowerCase();
+    if (name === 'link' && !/\brel=["']enclosure["']/i.test(t)) continue;
+    if ((name === 'enclosure' || name === 'link') && !/^image\//i.test(type)) continue;
+    if (name === 'media:content' && medium && medium !== 'image') continue;
+    if (name === 'media:content' && !medium && type && !/^image\//i.test(type)) continue;
+    const width = Number(t.match(/\bwidth=["']?(\d+)/i)?.[1]) || 0;
+    // Prefer full images over thumbnails, and the widest of several sizes.
+    cands.push({ url: decodeEntities(url), rank: (name === 'media:thumbnail' ? 0 : 1) * 1e5 + width });
+  }
+  cands.sort((a, b) => b.rank - a.rank);
+  for (const c of cands) { const u = cleanImageUrl(c.url, base); if (u) return u; }
+  // WordPress and most CMSs put the featured image at the top of the post body.
+  const body = unwrap(block.match(/<content:encoded[^>]*>([\s\S]*?)<\/content:encoded>/i)?.[1] ?? '') + ' ' + unwrap(block.match(/<description[^>]*>([\s\S]*?)<\/description>/i)?.[1] ?? '');
+  return firstImg(body, base);
+}
+
+/** The first <img> in some HTML that looks like a picture, not an icon or tracking pixel. */
+export function firstImg(html, base) {
+  for (const m of String(html || '').matchAll(/<img\b[^>]*>/gi)) {
+    const t = m[0];
+    const w = Number(t.match(/\bwidth=["']?(\d+)/i)?.[1]) || 0;
+    const h = Number(t.match(/\bheight=["']?(\d+)/i)?.[1]) || 0;
+    if ((w && w < 80) || (h && h < 60)) continue;
+    // Lazy-loading themes keep the real picture in data-src and a placeholder in src.
+    const src = t.match(/\sdata-(?:lazy-)?src=["']([^"']+)["']/i)?.[1]
+      || t.match(/\s(?:data-)?srcset=["']([^"'\s]+)/i)?.[1]
+      || t.match(/\ssrc=["']([^"']+)["']/i)?.[1];
+    const u = src && cleanImageUrl(decodeEntities(src), base);
+    if (u) return u;
+  }
+  return null;
+}
+
+const NOT_A_PHOTO = /(feeds\.feedburner|\/smilies\/|\/emoji\/|gravatar\.com|pixel|spacer|blank\.gif|placeholder|lazy[-_]?load|1x1|transparent\.|\/share[-_]?buttons?|\/icons?\/|logo|favicon|\.svg(\?|$)|doubleclick|stats\.wp\.com)/i;
+
+/**
+ * An image address safe to show: absolute https (http is upgraded, since the site is
+ * https-only), not a data: URL, not an obvious icon, logo or tracking pixel.
+ */
+export function cleanImageUrl(src, base) {
+  if (!src) return null;
+  let u;
+  try { u = new URL(String(src).trim(), base || undefined); } catch { return null; }
+  if (u.protocol === 'http:') u.protocol = 'https:';
+  if (u.protocol !== 'https:' || u.username || u.password) return null;
+  if (NOT_A_PHOTO.test(u.pathname + u.search) || NOT_A_PHOTO.test(u.hostname)) return null;
+  const href = u.href;
+  return href.length <= 1000 ? href : null;
 }
 
 export function parseDate(s) {
