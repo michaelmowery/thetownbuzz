@@ -15,6 +15,7 @@ import { nmroadsJobs, nearbyNmRoutes } from './sources/nmroads.js';
 import { liftsJobs } from './sources/lifts.js';
 import { resortAlertsJobs } from './sources/resort-alerts.js';
 import { meanderJobs } from './sources/meander.js';
+import { npsJobs, parkCodes } from './sources/nps.js';
 import { webpageJob } from './sources/webpage.js';
 import { parseIcs } from './ical.js';
 import { eventEnd } from './relevance.js';
@@ -29,7 +30,7 @@ export const KIND_LABELS = { news: 'News', town: 'Town and county news', events:
  */
 export function kindOf(s) {
   if (s.adapter === 'rss' || s.adapter === 'meander' || s.adapter === 'webpage') return s.settings?.category || 'news';
-  return { ical: 'events', 'nws-alerts': 'alerts', 'resort-alerts': 'alerts', 'nws-forecast': 'weather', cdot: 'roads', nmroads: 'roads', 'snow-report': 'lifts' }[s.adapter] || 'news';
+  return { ical: 'events', 'nws-alerts': 'alerts', 'resort-alerts': 'alerts', nps: 'alerts', 'nws-forecast': 'weather', cdot: 'roads', nmroads: 'roads', 'snow-report': 'lifts' }[s.adapter] || 'news';
 }
 
 const pointOf = (town) => (town.location ? `${(+town.location.lat).toFixed(4)},${(+town.location.lon).toFixed(4)}` : '');
@@ -246,6 +247,27 @@ export const ADAPTERS = {
     itemSources: () => ['resort-alerts'],
     job(town, s, deps) {
       return resortAlertsJobs({ ...town, resortAlerts: { ...s.settings, label: s.label } }, { get: deps.json })[0];
+    },
+  },
+
+  nps: {
+    name: 'National Park Service alerts',
+    description: 'Closures, dangers and cautions posted by national parks, plus their news releases, from the NPS Data API. Needs NPS_API_KEY on the server (free at developer.nps.gov).',
+    defaultEvery: 15,
+    single: true,
+    fields: [
+      { key: 'parks', label: 'Park codes', type: 'list', required: true, placeholder: 'arch\ncany',
+        help: 'The four letters in the park\'s nps.gov address (nps.gov/arch is Arches). One per line.' },
+      { key: 'news', label: 'Include park news releases', type: 'checkbox', help: 'Releases from the last three weeks go in the News filter.' },
+    ],
+    keyFor: () => 'nps',
+    itemSources: () => ['nps-alerts', 'nps-news'],
+    validate(settings) {
+      return parkCodes(settings.parks).length ? null : 'Add at least one four-letter park code, like arch.';
+    },
+    job(town, s, deps) {
+      const cfg = { ...s.settings, key: s.key, label: s.label, news: s.settings.news === true };
+      return npsJobs(town, cfg, { get: deps.json, ...(deps.npsKey !== undefined ? { apiKey: deps.npsKey } : {}) })[0];
     },
   },
 
