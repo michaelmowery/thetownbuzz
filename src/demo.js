@@ -74,14 +74,14 @@ export function seedDemo(db, town) {
 
   db.syncItems(town.id, 'feed-town-news', [
     { extId: 'demo-t1', sourceLabel: 'Town of Telluride', category: 'town', title: 'Gondola winter hours begin Thanksgiving week',
-      summary: 'The free gondola runs 6:30 a.m. to midnight starting November 26.', link: 'https://telluride-co.gov/', publishedAt: now - 2 * hr },
+      summary: 'The free gondola runs 6:30 a.m. to midnight starting November 26.', link: 'https://telluride-co.gov/', publishedAt: now - 2 * hr, image: '/demo/peaks.svg' },
     { extId: 'demo-t2', sourceLabel: 'Town of Telluride', category: 'town', title: 'Overnight parking restrictions for snow removal',
       summary: 'No parking on Colorado Ave. between 2 and 6 a.m. on plow nights.', link: 'https://telluride-co.gov/', publishedAt: now - 7 * hr },
   ]);
 
   db.syncItems(town.id, 'feed-koto', [
     { extId: 'demo-k1', sourceLabel: 'KOTO Radio', category: 'news', title: 'County commissioners approve winter transit expansion',
-      summary: 'Galloping Goose adds late-night runs to Lawson Hill.', link: 'https://www.koto.org/', publishedAt: now - 5 * hr },
+      summary: 'Galloping Goose adds late-night runs to Lawson Hill.', link: 'https://www.koto.org/', publishedAt: now - 5 * hr, image: '/demo/bus.svg' },
   ]);
 
   const evAt = (d, h) => {
@@ -95,7 +95,7 @@ export function seedDemo(db, town) {
     { extId: 'demo-e2', sourceLabel: 'Town of Telluride', category: 'events', title: 'Opening Day: Lifts spin at 9 a.m.',
       summary: 'Mountain Village Core', link: '#', publishedAt: now - day, startsAt: evAt(2, 9) },
     { extId: 'demo-e3', sourceLabel: 'Town of Telluride', category: 'events', title: 'Holiday tree lighting',
-      summary: 'Elks Park', link: '#', publishedAt: now - day, startsAt: evAt(3, 17) },
+      summary: 'Elks Park', link: '#', publishedAt: now - day, startsAt: evAt(3, 17), image: '/demo/lights.svg' },
     { extId: 'demo-e4', sourceLabel: 'Town of Telluride', category: 'events', title: 'Planning and Zoning Commission',
       summary: 'Rebekah Hall', link: '#', publishedAt: now - day, startsAt: evAt(3, 18) },
     { extId: 'demo-e5', sourceLabel: 'Town of Telluride', category: 'events', title: 'Noel Night on Main Street',

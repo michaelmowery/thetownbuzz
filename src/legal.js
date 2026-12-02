@@ -44,7 +44,7 @@ const privacy = `
 <ul>
   <li><strong>Google Fonts</strong> supplies the site's typefaces (<a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google's privacy policy</a>).</li>
   <li><strong>OpenStreetMap</strong> supplies the road map tiles (<a href="https://osmfoundation.org/wiki/Privacy_Policy" target="_blank" rel="noopener">OSM privacy policy</a>).</li>
-  <li><strong>News and event sources</strong>: some posts show a picture loaded from the publisher's own website.</li>
+  <li><strong>News and event sources</strong>: some posts in the live feed show the story's picture, loaded straight from the publisher's own website. We ask your browser not to tell them which page of ours it came from.</li>
 </ul>
 <p>When you follow a link to a source, a map or a business, you leave the Service and that site's own privacy policy applies.</p>
 
@@ -99,7 +99,7 @@ const terms = `
 <p>When you send feedback, a suggestion, a correction or a listing, you let us use, edit and publish it on the Service without paying you, and you confirm you have the right to send it. Please don't send anything confidential. We may decide not to use it.</p>
 
 <h2>Our content</h2>
-<p>The Service's design, code, logos and the way information is arranged belong to us. Third-party content belongs to its owners. Headlines and short summaries are shown with a link back to the original; to read or reuse an article, go to its publisher.</p>
+<p>The Service's design, code, logos and the way information is arranged belong to us. Third-party content belongs to its owners. Headlines, short summaries and story pictures are shown with a link back to the original; to read or reuse an article, go to its publisher.</p>
 
 <h2>Copyright complaints</h2>
 <p>If you believe something on the Service infringes your copyright, email ${mail} with: the work you own, the page or item on the Service, your contact details, a statement that you believe in good faith the use is not authorized, and a statement, under penalty of perjury, that your notice is accurate and that you are the owner or authorized to act for the owner, with your physical or electronic signature. We will remove or disable the item promptly. Publishers can also ask us to stop showing their content at any time, and we will.</p>

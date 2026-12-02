@@ -40,6 +40,7 @@ export function feedToItems(xml, feed, town) {
       title: e.title,
       summary: [e.eventLocation, stripWpFooter(e.summary)].filter(Boolean).join(' · ') || null,
       link: e.link,
+      image: e.image || null,
       // Emergency notices from the county/town go to the banner.
       severity: isAlert ? (/(evacuat|shelter in place|emergency|closure|boil water|wildfire|avalanche)/i.test(e.title) ? 2 : 1) : 0,
       publishedAt: category === 'events' && startsAt ? Math.min(publishedAt, now) : publishedAt,

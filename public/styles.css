@@ -234,6 +234,13 @@ main { max-width: 720px; margin: 0 auto; padding: 12px 16px 8px; }
 .post-title a:hover { text-decoration: underline; }
 .post-sum { margin: 4px 0 0; font-size: 14px; color: var(--ink-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
 .post.open .post-sum { -webkit-line-clamp: unset; }
+/* Story pictures: a small thumbnail at the right of a post, a large one on the top story. */
+.post.has-img { display: flow-root; }
+.post-img { display: block; overflow: hidden; background: var(--line); border-radius: 10px; }
+.post-img img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.post-img.thumb { float: right; width: 84px; height: 84px; margin: 2px 0 6px 12px; }
+.post-img.feature { aspect-ratio: 16 / 9; margin: 2px 0 10px; border-radius: 12px; }
+.post.featured .post-title { font-size: 19px; }
 .post-actions { margin-top: 6px; display: flex; gap: 14px; font-size: 13px; }
 .post-actions a, .post-actions button { color: var(--forest-2); font-weight: 600; text-decoration: none; background: none; border: 0; padding: 0; cursor: pointer; }
 @media (prefers-color-scheme: dark) { .post-actions a, .post-actions button { color: var(--amber); } }
@@ -760,6 +767,10 @@ a.prefs-btn { text-decoration: none; }
   .tile .stats { max-width: 260px; }
   .feed-head .tabs { margin-right: 0; }
   .post-sum { max-width: 110ch; }
+  .post-img.thumb { width: 132px; height: 88px; margin-left: 18px; }
+  .post.featured { display: grid; grid-template-columns: minmax(300px, 460px) 1fr; grid-template-rows: repeat(3, min-content) 1fr; column-gap: 24px; }
+  .post.featured .post-img { grid-row: 1 / span 4; margin: 0; }
+  .post.featured .post-title { font-size: 21px; }
   .res-subtabs, .feed-pills { flex-wrap: wrap; overflow: visible; }
   .res-tools .res-search { max-width: 560px; }
   .foot { max-width: 1400px; padding: 0 32px; }
