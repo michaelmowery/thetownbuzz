@@ -767,9 +767,25 @@ a.prefs-btn { text-decoration: none; }
   .tile .stats { max-width: 260px; }
   .feed-head .tabs { margin-right: 0; }
   .post-sum { max-width: 110ch; }
-  .post-img.thumb { width: 132px; height: 88px; margin-left: 18px; }
-  .post.featured { display: grid; grid-template-columns: minmax(300px, 460px) 1fr; grid-template-rows: repeat(3, min-content) 1fr; column-gap: 24px; }
-  .post.featured .post-img { grid-row: 1 / span 4; margin: 0; }
+  /* The live feed tiles into cards: picture on top, then the text. The top story
+     spans two columns with its picture beside the text. Posts without a picture
+     (roads, weather, alerts) are plain text cards. */
+  .feed { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; align-items: start; grid-auto-flow: dense; margin-top: 6px; }
+  .feed > .empty { grid-column: 1 / -1; }
+  .post { display: flex; flex-direction: column; padding: 14px 16px; background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); min-width: 0; }
+  .post.has-img { display: flex; }
+  .post.sev-2, .post.sev-3 { border-color: var(--rust); }
+  .post-meta { flex-wrap: wrap; row-gap: 4px; }
+  .post-title { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .post-sum { max-width: none; }
+  .post-actions { margin-top: auto; padding-top: 8px; }
+  .post-img.thumb, .post-img.feature { float: none; width: auto; height: auto; margin: -14px -16px 12px; border-radius: var(--radius) var(--radius) 0 0; }
+  .post-img.thumb img, .post-img.feature img { aspect-ratio: 16 / 9; height: auto; }
+  .post.featured { grid-column: span 2; align-self: stretch; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: repeat(3, min-content) 1fr; column-gap: 20px; padding: 0 20px 0 0; overflow: hidden; }
+  .post.featured .post-img { grid-row: 1 / span 4; margin: 0; width: 100%; aspect-ratio: auto; height: 100%; min-height: 220px; border-radius: 0; overflow: hidden; }
+  .post.featured .post-img img { aspect-ratio: auto; height: 100%; min-height: 220px; }
+  .post.featured .post-meta { margin-top: 18px; }
+  .post.featured .post-actions { padding-bottom: 16px; }
   .post.featured .post-title { font-size: 21px; }
   .res-subtabs, .feed-pills { flex-wrap: wrap; overflow: visible; }
   .res-tools .res-search { max-width: 560px; }
