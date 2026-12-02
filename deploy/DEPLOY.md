@@ -78,7 +78,3 @@ It installs `deploy/server-deploy.sh` as `/usr/local/bin/telluride-buzz-deploy`,
 2. DNS: an A record for the town's hostname pointing at the server (for thetown.buzz at Porkbun: host `durango`, A, 2.28.70.5).
 3. Caddy: add a block for the hostname that proxies to `telluride-buzz:3000` (see `Caddyfile.snippet`), then reload Caddy. Caddy gets the certificate on the first request.
 4. Check `https://<hostname>/api/health` for each source's status.
-
-## Private repo
-
-The server reads the repo with its own read-only GitHub deploy key (`~/.ssh/thetownbuzz_github_read` on the server). Set it up once with `bash deploy/setup-repo-key.sh` from your Mac. Without it, deploys fail with "could not read Username for https://github.com".

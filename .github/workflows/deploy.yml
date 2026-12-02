@@ -1,6 +1,6 @@
 # Every push to main: run the tests, then ask the server to redeploy.
 # The deploy key can only run one fixed script on the server (see
-# deploy/server-deploy.sh), which pulls this repo itself (read-only deploy key; see deploy/setup-repo-key.sh). The key cannot
+# deploy/server-deploy.sh), which pulls this public repo itself. The key cannot
 # open a shell, copy files or run anything else.
 name: Deploy
 

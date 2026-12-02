@@ -2,17 +2,9 @@
 # Telluride.Buzz deploy, run on the server. Installed once as
 # /usr/local/bin/telluride-buzz-deploy and tied to the GitHub deploy key with a
 # forced command, so that key can run this script and nothing else.
-# It clones the repo itself; nothing is uploaded from GitHub.
+# It clones the public repo itself; nothing is uploaded from GitHub.
 set -eu
-# The repo is private: the server reads it with its own read-only GitHub deploy key
-# (made by deploy/setup-repo-key.sh). Without that key it tries the public address.
-KEY="$HOME/.ssh/thetownbuzz_github_read"
-if [ -f "$KEY" ]; then
-  REPO=git@github.com:michaelmowery/thetownbuzz.git
-  export GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
-else
-  REPO=https://github.com/michaelmowery/thetownbuzz
-fi
+REPO=https://github.com/michaelmowery/thetownbuzz
 APP=/opt/telluride-buzz
 
 # One deploy at a time; a second push waits its turn.
