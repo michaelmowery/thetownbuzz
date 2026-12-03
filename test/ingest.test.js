@@ -108,6 +108,13 @@ test('Snow report parser reads visible numbers and rejects nonsense', () => {
   assert.equal(junk.new24, null);
 });
 
+test('Snow report: Silverton Mountain (&rdquo; inch marks, numbers first, no base depth)', () => {
+  const r = parseSnowReport(fx('snow-report-silverton.html'), 'America/Denver', { valueFirst: true });
+  assert.equal(r.new24, 5);
+  assert.equal(r.new48, 10);
+  assert.equal(r.base, null); // "mid mountain elevation of 11,800'" is not a base depth
+});
+
 test('Snow report: Telluride page layout (overnight, snow depth, 0/17 lifts)', () => {
   const r = parseSnowReport(fx('snow-report-tsr.html'));
   assert.equal(r.overnight, 6);
