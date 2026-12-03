@@ -12,6 +12,7 @@ import { nwsJobs } from './sources/nws.js';
 import { cdotJobs } from './sources/cdot.js';
 import { nearbyCdotRoutes } from './cdot-routes.js';
 import { nmroadsJobs, nearbyNmRoutes } from './sources/nmroads.js';
+import { udotJobs, nearbyUdotRoutes } from './sources/udot.js';
 import { liftsJobs } from './sources/lifts.js';
 import { resortAlertsJobs } from './sources/resort-alerts.js';
 import { meanderJobs } from './sources/meander.js';
@@ -30,7 +31,7 @@ export const KIND_LABELS = { news: 'News', town: 'Town and county news', events:
  */
 export function kindOf(s) {
   if (s.adapter === 'rss' || s.adapter === 'meander' || s.adapter === 'webpage') return s.settings?.category || 'news';
-  return { ical: 'events', 'nws-alerts': 'alerts', 'resort-alerts': 'alerts', nps: 'alerts', 'nws-forecast': 'weather', cdot: 'roads', nmroads: 'roads', 'snow-report': 'lifts' }[s.adapter] || 'news';
+  return { ical: 'events', 'nws-alerts': 'alerts', 'resort-alerts': 'alerts', nps: 'alerts', 'nws-forecast': 'weather', cdot: 'roads', nmroads: 'roads', udot: 'roads', 'snow-report': 'lifts' }[s.adapter] || 'news';
 }
 
 const pointOf = (town) => (town.location ? `${(+town.location.lat).toFixed(4)},${(+town.location.lon).toFixed(4)}` : '');
@@ -208,6 +209,32 @@ export const ADAPTERS = {
       const routes = (s.settings.routes || []).map((r) => ({ ...r, match: Array.isArray(r.match) && r.match.length ? r.match : [r.label] }));
       const view = { ...town, cdot: { routes, keyPlaces: s.settings.keyPlaces || [], disclaimer: s.settings.disclaimer } };
       return nmroadsJobs(view, { get: deps.json })[0];
+    },
+  },
+  udot: {
+    name: 'UDOT Traffic roads (Utah)',
+    description: 'Closures, crashes, lane closures and roadwork from the UDOT Traffic API. Fills the Roads tile. Needs UDOT_API_KEY on the server; one statewide call serves every Utah town.',
+    defaultEvery: 5,
+    single: true,
+    tile: 'roads',
+    fields: [
+      { key: 'routes', label: 'Routes', type: 'json', editor: 'routes', required: true,
+        placeholder: '[{ "match": ["US-191"], "label": "US-191", "note": "Moab to Crescent Junction" }]',
+        help: 'The highways on the Roads tile, in order, named as UDOT writes them (US-191, SR-128, I-70).' },
+      { key: 'keyPlaces', label: 'Key places', type: 'list', help: 'Place names that mark a nearby event when UDOT gives no highway. One per line.' },
+    ],
+    keyFor: () => 'udot',
+    itemSources: () => ['udot-events'],
+    nearbyRoutes: (town, deps) => nearbyUdotRoutes(town, deps),
+    validate(settings) {
+      if (!Array.isArray(settings.routes) || !settings.routes.length) return 'Add at least one route.';
+      for (const r of settings.routes) if (!r?.label) return 'Each route needs a "label" like US-191.';
+      return null;
+    },
+    job(town, s, deps) {
+      const routes = (s.settings.routes || []).map((r) => ({ ...r, match: Array.isArray(r.match) && r.match.length ? r.match : [r.label] }));
+      const view = { ...town, cdot: { routes, keyPlaces: s.settings.keyPlaces || [], disclaimer: s.settings.disclaimer } };
+      return udotJobs(view, { get: deps.json, ...(deps.udotKey !== undefined ? { apiKey: deps.udotKey } : {}) })[0];
     },
   },
 

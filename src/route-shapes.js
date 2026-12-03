@@ -22,7 +22,7 @@ export function refPattern(label) {
   const r = routeLabel(label);
   if (!r) return null;
   const prefix = r.label.split('-')[0];
-  const alts = { I: 'I', US: 'US', CO: '(CO|SH|SR)', NM: 'NM' }[prefix] || prefix;
+  const alts = { I: 'I', US: 'US', CO: '(CO|SH|SR)', NM: 'NM', SR: '(SR|UT)' }[prefix] || prefix;
   return `(^|;) *${alts}[ -]?${r.num} *($|;)`;
 }
 

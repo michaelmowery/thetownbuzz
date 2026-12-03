@@ -23,6 +23,7 @@ import { resourceFromUrl } from './page-info.js';
 import { planClaudeSources } from './claude-town.js';
 import { suggestCdotSource } from './cdot-routes.js';
 import { suggestNmroadsSource } from './sources/nmroads.js';
+import { suggestUdotSource } from './sources/udot.js';
 import { ALL_TOWNS_KEY, normalizeNotice } from './notice.js';
 import { normalizeResource, planCsvImport, resourcesToCsv, RESOURCE_CATEGORIES, STALE_DAYS, sponsorState, townDay } from './resources.js';
 import { townUrl } from './brand.js';
@@ -154,6 +155,7 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
   const roadsFor = (state) => ({
     CO: { adapter: 'cdot', name: 'CDOT', suggest: deps.suggestCdot || suggestCdotSource },
     NM: { adapter: 'nmroads', name: 'NMRoads', suggest: deps.suggestNmroads || suggestNmroadsSource },
+    UT: { adapter: 'udot', name: 'UDOT', suggest: deps.suggestUdot || suggestUdotSource },
   })[String(state || '').toUpperCase()] || null;
   // Add the state's roads source with the highways near the town's map point: { routes } or { error }.
   async function addCdotRoads(town) {
@@ -501,7 +503,7 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
         const t = all.find((x) => x.id === body.town);
         if (!t) return bad('No such town', 404);
         const dot = roadsFor(t.state);
-        if (!dot) return bad(`Roads feeds are for Colorado (CDOT) and New Mexico (NMRoads) towns. ${t.name} is in ${t.state || 'no state'}.`);
+        if (!dot) return bad(`Roads feeds are for Colorado (CDOT), New Mexico (NMRoads) and Utah (UDOT) towns. ${t.name} is in ${t.state || 'no state'}.`);
         if (t.sources.some((x) => x.adapter === dot.adapter)) return bad(`${t.name} already has ${dot.name} roads. Edit that source to change its highways.`);
         const roads = await addCdotRoads(t);
         if (roads.error) return bad(`Couldn't add roads: ${roads.error}`);
@@ -660,6 +662,7 @@ export function serverSettings(env = {}, info = {}) {
   return [
     { title: 'Feeds', items: [
       secret('CDOT road data key', 'CDOT_API_KEY', 'Colorado roads (CDOT) need it. Without it the Roads tile shows "No current data".'),
+      secret('UDOT road data key', 'UDOT_API_KEY', 'Utah roads (UDOT) need it. Free at udottraffic.utah.gov/developers.'),
       secret('National Park Service key', 'NPS_API_KEY', 'Park alerts (NPS sources) need it. Free at developer.nps.gov.'),
       shown('Contact sent to feeds', 'USER_AGENT', 'TellurideBuzz/0.1 (+https://telluride.buzz; telluridebuzz@gmail.com)', 'The weather service (NWS) asks for a way to reach us.'),
       ...optional('CDOT address override', 'CDOT_BASE'),
