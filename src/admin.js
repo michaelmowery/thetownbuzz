@@ -660,6 +660,7 @@ export function serverSettings(env = {}, info = {}) {
   return [
     { title: 'Feeds', items: [
       secret('CDOT road data key', 'CDOT_API_KEY', 'Colorado roads (CDOT) need it. Without it the Roads tile shows "No current data".'),
+      secret('National Park Service key', 'NPS_API_KEY', 'Park alerts (NPS sources) need it. Free at developer.nps.gov.'),
       shown('Contact sent to feeds', 'USER_AGENT', 'TellurideBuzz/0.1 (+https://telluride.buzz; telluridebuzz@gmail.com)', 'The weather service (NWS) asks for a way to reach us.'),
       ...optional('CDOT address override', 'CDOT_BASE'),
       ...optional('NMRoads address override', 'NMROADS_URL'),
