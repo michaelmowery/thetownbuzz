@@ -37,7 +37,7 @@ export async function fetchJson(url, opts = {}) {
 
 /** Never let an API key end up in logs, errors or the health page. */
 export function redact(url) {
-  return String(url).replace(/(api[_-]?key=)[^&]+/gi, '$1***');
+  return String(url).replace(/((?:api[_-]?|[?&])key=)[^&]+/gi, '$1***');
 }
 
 /**

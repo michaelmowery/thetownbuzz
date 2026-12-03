@@ -17,6 +17,8 @@ export function routeLabel(name) {
   if (m) return { label: `CO-${+m[1]}`, num: String(+m[1]), rank: 2 };
   m = s.match(/^NM[ -]?(\d{1,3})\b/); // New Mexico state roads (NMRoads)
   if (m) return { label: `NM-${+m[1]}`, num: String(+m[1]), rank: 2 };
+  m = s.match(/^(?:SR|UT|STATE ROUTE)[ -]?(\d{1,3})\b/); // Utah state routes (UDOT)
+  if (m) return { label: `SR-${+m[1]}`, num: String(+m[1]), rank: 2 };
   return null;
 }
 
