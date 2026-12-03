@@ -222,9 +222,9 @@ async function route() {
   $('#who').textContent = ME.kind === 'person' ? `${ME.name} · ${ME.role === 'admin' ? 'Admin' : 'Editor'}` : '';
   document.querySelectorAll('[data-nav]').forEach((n) => n.toggleAttribute('aria-current',
     (n.dataset.nav === 'towns' && /^(towns|new-town)$/.test(page)) || (n.dataset.nav === 'admin-settings' && page === 'admin-settings')
-    || (n.dataset.nav === 'people' && page === 'people') || (n.dataset.nav === 'feedback' && page === 'feedback')));
+    || (n.dataset.nav === 'people' && page === 'people') || (n.dataset.nav === 'feedback' && page === 'feedback') || (n.dataset.nav === 'email' && page === 'email')));
   // Editors: pages for the whole admin send them back to their town.
-  if (!isAdmin() && /^(towns|new-town|people)$/.test(page)) { location.replace('#feeds'); return; }
+  if (!isAdmin() && /^(towns|new-town|people|email)$/.test(page)) { location.replace('#feeds'); return; }
   try {
     if (page === 'health') { location.replace(`#feeds${query ? `?${query}` : ''}`); return; } // old bookmarks
     // Town pages: work out the town, draw the page, then put the town bar on top.
@@ -240,6 +240,7 @@ async function route() {
     else if (page === 'admin-settings') await (isAdmin() ? adminSettingsPage() : myAccountPage());
     else if (page === 'people') await peoplePage();
     else if (page === 'feedback') await feedbackPage(query);
+    else if (page === 'email') await emailPage(query);
     else if (page === 'new-town') await townPage(null);
     else if (page === 'town') { town = a; tab = 'settings'; await townPage(a); }
     else if (page === 'source') { town = a; tab = 'feeds'; await sourcePage(a, b); }
@@ -2086,4 +2087,85 @@ async function feedbackPage(query = '') {
     h('nav', { class: 'town-tabs' }, tab('new', 'New'), tab('done', 'Done'), tab('all', 'All')),
     items.length ? h('ul', { class: 'fb-list' }, ...items.map(row))
       : h('div', { class: 'card' }, h('p', { class: 'muted' }, status === 'new' ? 'Nothing new. You’re all caught up.' : 'No messages here yet.')));
+}
+
+// ---------- the Daily Buzz email ----------
+// Per town: on/off, send time, subscriber counts, preview and a test send. Then the send
+// log and the list of sign-ups. Sending itself is set up in the server's .env (Postmark).
+const SUB_STATUS = { active: 'Subscribed', pending: 'Waiting to confirm', unsubscribed: 'Unsubscribed', bounced: 'Bounced', complained: 'Marked as spam' };
+async function emailPage(query = '') {
+  const d = await api('/email');
+  const byId = Object.fromEntries(d.towns.map((t) => [t.id, t]));
+  const when = (t) => (t ? new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+  const filter = new URLSearchParams(query).get('show') || 'active';
+  const refresh = () => emailPage(query);
+  const save = async (town, change) => { try { await api('/email/town', { town, ...change }); refresh(); } catch (x) { alertBox(x.message); } };
+
+  const testTo = h('input', { type: 'email', value: d.me || '', placeholder: 'you@example.com', 'aria-label': 'Send tests to' });
+  const status = h('div', { class: 'card' },
+    h('h2', {}, 'Sending'),
+    h('p', {}, d.live ? h('span', { class: 'pill on' }, 'Postmark on') : h('span', { class: 'pill off' }, 'Not sending yet'), ' ',
+      d.live ? `Emails go out from ${d.from}, replies to ${d.replyTo}.` : 'POSTMARK_SERVER_TOKEN is not in the server’s .env, so emails only go to the server log. Sign-up still works for testing.'),
+    d.postalAddress ? h('p', { class: 'muted small' }, `Mailing address in every email: ${d.postalAddress}`)
+      : h('p', { class: 'error' }, 'EMAIL_POSTAL_ADDRESS is missing from .env. Daily emails will not go out without it (US law requires a mailing address in every newsletter). Tests still work.'),
+    d.webhook ? null : h('p', { class: 'muted small' }, 'POSTMARK_WEBHOOK_KEY is not set, so bounces and spam complaints are only handled by Postmark itself (it stops sending to them) and this list won’t show them.'),
+    h('label', { class: 'row' }, 'Send tests to ', testTo));
+
+  const townRow = (t) => {
+    const c = t.counts || {};
+    const time = h('input', { type: 'time', value: t.time, step: 300, 'aria-label': `Send time for ${t.name}`, onchange: (e) => save(t.id, { time: e.target.value }) });
+    return h('tr', {},
+      h('td', {}, h('strong', {}, townLabel(t)), t.status === 'draft' ? h('span', { class: 'pill draft' }, 'Draft') : null,
+        h('div', { class: 'muted small' }, t.status === 'draft' ? 'Drafts never send or show the sign-up box.' : t.open ? 'Sign-up box is on the site.' : 'Off: no sign-up box, nothing sent.')),
+      h('td', {}, h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: t.on, onchange: (e) => save(t.id, { on: e.target.checked }) }), t.on ? 'On' : 'Off')),
+      h('td', {}, time, h('div', { class: 'muted small' }, t.tz.replace('America/', '').replace('_', ' '))),
+      h('td', {}, String(c.active || 0), c.pending ? h('div', { class: 'muted small' }, `${c.pending} waiting to confirm`) : null),
+      h('td', { class: 'small' }, t.lastSent ? `${when(t.lastSent)}` : 'Not yet'),
+      h('td', {}, h('div', { class: 'row' },
+        h('a', { class: 'button secondary small', href: `/api/admin/email/preview?town=${encodeURIComponent(t.id)}`, target: '_blank', rel: 'noopener' }, 'Preview'),
+        h('button', { type: 'button', class: 'small', onclick: async (e) => {
+          const b = e.target;
+          b.disabled = true; b.textContent = 'Sending…';
+          try {
+            const r = await api('/email/test', { town: t.id, to: testTo.value.trim() });
+            const to = testTo.value.trim();
+            await refresh();
+            alertBox(r.live ? `Sent "${r.subject}" to ${to}.` : `Built "${r.subject}". Postmark isn't set up yet, so it only went to the server log.`);
+          } catch (x) { alertBox(x.message); b.disabled = false; b.textContent = 'Send test'; }
+        } }, 'Send test'))));
+  };
+  const townsCard = h('div', { class: 'card' },
+    h('h2', {}, 'Towns'),
+    h('p', { class: 'muted small' }, 'Each town’s email goes once a day at its send time, in the town’s own time zone.'),
+    h('div', { class: 'table-wrap' }, h('table', {},
+      h('thead', {}, h('tr', {}, ...['Town', 'Email', 'Send time', 'Subscribers', 'Last sent', ''].map((x) => h('th', {}, x)))),
+      h('tbody', {}, ...d.towns.filter((t) => t.status !== 'draft').concat(d.towns.filter((t) => t.status === 'draft')).map(townRow)))));
+
+  const sends = h('div', { class: 'card' }, h('h2', {}, 'Recent sends'),
+    d.sends.length ? h('div', { class: 'table-wrap' }, h('table', {},
+      h('thead', {}, h('tr', {}, ...['When', 'Town', 'Kind', 'Subject', 'Sent', 'Problems'].map((x) => h('th', {}, x)))),
+      h('tbody', {}, ...d.sends.map((s) => h('tr', {},
+        h('td', { class: 'small' }, when(s.at)), h('td', {}, byId[s.town]?.name || s.town), h('td', {}, s.kind === 'test' ? 'Test' : 'Daily'),
+        h('td', { class: 'small' }, s.subject || '—'), h('td', {}, String(s.sent)),
+        h('td', { class: s.error ? 'error small' : 'small' }, s.failed ? `${s.failed} failed. ` : '', s.error || '')))))) : h('p', { class: 'muted' }, 'Nothing sent yet.'));
+
+  const shown = d.subscribers.filter((s) => filter === 'all' || (filter === 'ended' ? !['active', 'pending'].includes(s.status) : s.status === filter));
+  const tab = (k, label) => h('a', { href: `#email?show=${k}`, class: 'town-tab', 'aria-current': k === filter ? 'page' : null }, label);
+  const subs = h('div', { class: 'card' }, h('h2', {}, 'Sign-ups'),
+    h('nav', { class: 'town-tabs' }, tab('active', 'Subscribed'), tab('pending', 'Waiting to confirm'), tab('ended', 'Ended'), tab('all', 'All')),
+    shown.length ? h('div', { class: 'table-wrap' }, h('table', {},
+      h('thead', {}, h('tr', {}, ...['Email', 'Town', 'Status', 'Since', 'Last email', ''].map((x) => h('th', {}, x)))),
+      h('tbody', {}, ...shown.map((s) => h('tr', {},
+        h('td', {}, s.email), h('td', {}, byId[s.town]?.name || s.town), h('td', {}, SUB_STATUS[s.status] || s.status),
+        h('td', { class: 'small' }, when(s.confirmedAt || s.createdAt)), h('td', { class: 'small' }, s.lastSent ? when(s.lastSent) : '—'),
+        h('td', {}, h('button', { type: 'button', class: 'danger small', onclick: async () => {
+          if (!confirm(`Delete ${s.email} from the list for good? They won't get emails, and can sign up again.`)) return;
+          try { await api('/email/remove', { id: s.id }); refresh(); } catch (x) { alertBox(x.message); }
+        } }, 'Delete')))))))
+      : h('p', { class: 'muted' }, 'No one here yet.'));
+
+  view.replaceChildren(
+    h('h1', {}, 'Daily Buzz email'),
+    h('p', { class: 'muted' }, 'A morning email per town with alerts, weather, roads, snow, today’s events and top stories. People sign up on the town’s site and confirm by email.'),
+    status, townsCard, sends, subs);
 }

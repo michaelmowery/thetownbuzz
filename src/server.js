@@ -25,6 +25,9 @@ import crypto from 'node:crypto';
 import { createAnalytics } from './analytics.js';
 import { skyFor } from './sky.js';
 import { compareData } from './compare.js';
+import { createNewsletter } from './newsletter.js';
+import { createPostmark, createLogSender } from './postmark.js';
+import { confirmAsk, confirmDone, signupForm, signupPage, unsubAsk, unsubDone } from './email-pages.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -133,6 +136,20 @@ const admin = createAdmin({
     if (r) log.info(`scheduler: ${r.started} started, ${r.stopped} stopped, ${r.running} running`);
   },
 });
+
+// ---------- the Daily Buzz email ----------
+// POSTMARK_SERVER_TOKEN turns real sending on; without it emails only go to the log.
+const EMAIL_FROM = process.env.EMAIL_FROM || 'daily@thetown.buzz';
+const sender = !DEMO && process.env.POSTMARK_SERVER_TOKEN
+  ? createPostmark({ token: process.env.POSTMARK_SERVER_TOKEN, from: EMAIL_FROM, replyTo: process.env.EMAIL_REPLY_TO || 'feedback@thetown.buzz',
+    broadcastStream: process.env.POSTMARK_BROADCAST_STREAM || 'broadcast', transactionalStream: process.env.POSTMARK_TRANSACTIONAL_STREAM || 'outbound', log })
+  : createLogSender({ from: EMAIL_FROM, log });
+const newsletter = createNewsletter({
+  db, sender, log, getTowns: () => towns,
+  getData: (town) => ({ alerts: db.alerts(town.id), tiles: db.getTiles(town.id), events: db.upcomingEvents(town.id, 30, 2),
+    feed: db.feed(town.id, { limit: 40 }), sky: skyFor(town) }),
+});
+if (!DEMO) newsletter.start();
 
 // Nightly backup: a consistent copy of the database, 7 days kept.
 function backup() {
@@ -271,6 +288,7 @@ function pageExtras(file, town, guide) {
     return { resources: renderResources(list, town, now, 'essentials'), eat: renderResources(list, town, now, 'eat'),
       shop: renderResources(list, town, now, 'shop'), stay: renderResources(list, town, now, 'stay'),
       feedSnapshot: feedSnapshot(db.feed(town.id, { limit: 20 }), town),
+      dailySignup: newsletter.openFor(town) ? `<section class="daily-box" aria-label="Daily Buzz email">${signupForm(town, { compact: true })}</section>` : '',
       seo: seoHead(town, { path: '/', title: `${site}: ${town.name} News, Weather, Roads & Snow Right Now`,
         description: `The real-time pulse of ${town.name}: what's happening in our town, right now, from sources you can trust.`, jsonLd: homeJsonLd(town) }) };
   }
@@ -332,6 +350,96 @@ function servePage(req, res, town, { file: name, path: urlPath, title, descripti
 
 const legalPage = (page) => ({ file: 'legal.html', path: page.path, title: page.title, description: page.description,
   extra: { guideNav: legalNav(page.path), legalBody: page.body, legalUpdated: LEGAL.lastUpdated } });
+// The Daily Buzz pages (/daily, and the confirm and unsubscribe links). Not cached: the
+// link pages differ per person.
+function serveEmailPage(req, res, town, page) {
+  const site = siteOf(town);
+  const text = renderTemplate(fs.readFileSync(path.join(PUBLIC, 'email.html'), 'utf8'), '.html', town, pickerTowns(town), {
+    pageTitle: page.title, pageDescription: page.description || `${site}: the Daily Buzz email.`, h1: page.title, emailBody: page.body,
+    seo: page.index ? seoHead(town, { path: '/daily', title: `${page.title} · ${site}`, description: `${site} in your inbox every morning.` }) : '<meta name="robots" content="noindex">',
+  });
+  const body = Buffer.from(analytics.inject(text, town.id));
+  res.writeHead(page.status || 200, { 'Content-Type': TYPES['.html'], 'Content-Length': body.length, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', ...SECURITY_HEADERS });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
+
+function readForm(req, limit = 4096) {
+  return new Promise((resolve) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size <= limit) chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', () => resolve(''));
+  });
+}
+
+async function handleEmail(req, res, url, town) {
+  const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+  const reply = (body, status = 200) => send(res, status, JSON.stringify(body), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' });
+  if (url.pathname === '/api/email/subscribe') {
+    if (!String(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, 'Use application/json');
+    let body;
+    try { body = await readJson(req, 4096); } catch { return reply({ ok: false, error: 'Bad request' }, 400); }
+    const r = await newsletter.subscribe(town, body, ip);
+    return r.ok ? reply({ ok: true }) : reply({ ok: false, error: r.error }, r.status || 400);
+  }
+  if (url.pathname === '/api/email/postmark') {
+    let body = {};
+    try { body = await readJson(req, 64 * 1024); } catch { /* answered below */ }
+    const r = newsletter.webhook(url.searchParams.get('key'), body);
+    return send(res, r.status, r.status === 200 ? 'ok' : 'forbidden');
+  }
+  const token = url.searchParams.get('t') || '';
+  if (url.pathname === '/email/confirm') return serveEmailPage(req, res, town, confirmDone(town, newsletter.confirm(token)));
+  if (url.pathname === '/email/unsubscribe') {
+    const form = await readForm(req);
+    const info = newsletter.unsubscribe(token);
+    // Gmail and Yahoo's one-click unsubscribe (RFC 8058) posts this; it wants a plain 200.
+    if (/List-Unsubscribe=One-Click/.test(form)) return send(res, info ? 200 : 404, info ? 'Unsubscribed' : 'Unknown link', undefined, { 'Cache-Control': 'no-store' });
+    return serveEmailPage(req, res, town, unsubDone(town, info));
+  }
+  return send(res, 404, 'Not found');
+}
+
+// Admin's Email page (admins only). The admin's own cookie and rules (see admin.js).
+async function handleEmailAdmin(req, res, url) {
+  const who = admin.signedIn(req);
+  const reply = (body, status = 200) => sendAdmin(res, { status, body });
+  if (!who) return reply({ ok: false, error: 'Sign in first' }, 401);
+  if (who.role !== 'admin') return reply({ ok: false, error: 'Only admins can do that.' }, 403);
+  const route = `${req.method} ${url.pathname.slice('/api/admin'.length)}`;
+  const townOf = (id) => towns.find((t) => t.id === id);
+  if (route === 'GET /email') return reply({ ok: true, ...newsletter.adminState(), me: who.email || '' });
+  if (route === 'GET /email/preview') {
+    const t = townOf(url.searchParams.get('town'));
+    if (!t) return reply({ ok: false, error: 'No such town' }, 404);
+    const p = newsletter.preview(t);
+    const html = p ? p.html : '<p style="font-family:sans-serif;padding:20px">Nothing to put in the email yet.</p>';
+    return send(res, 200, html, TYPES['.html'], { 'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; frame-ancestors 'none'" });
+  }
+  if (req.method !== 'POST') return reply({ ok: false, error: 'Not found' }, 404);
+  if (!String(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, 'Use application/json');
+  const body = await readJson(req, 8192).catch(() => ({}));
+  try {
+    if (route === 'POST /email/town') {
+      newsletter.saveTown(String(body.town || ''), { on: body.on, time: body.time });
+      templateCache.clear(); // the home page's sign-up box shows or hides
+      return reply({ ok: true });
+    }
+    if (route === 'POST /email/test') {
+      const t = townOf(body.town);
+      if (!t) return reply({ ok: false, error: 'No such town' }, 404);
+      const r = await newsletter.sendTest(t, body.to);
+      log.info(`newsletter: test for ${t.id} sent by ${who.email || 'owner'}`);
+      return reply({ ok: true, ...r, live: !!sender.live });
+    }
+    if (route === 'POST /email/remove') return reply({ ok: newsletter.remove(body.id) });
+  } catch (e) {
+    return reply({ ok: false, error: e.message }, 400);
+  }
+  return reply({ ok: false, error: 'Not found' }, 404);
+}
+
 const FEEDBACK_PAGE = { file: 'feedback.html', path: '/feedback', title: 'Feedback',
   description: 'Report a problem, suggest a place or a town, or tell us what you think.' };
 
@@ -431,6 +539,9 @@ const server = http.createServer((req, res) => {
       if (to) return send(res, 302, 'Moved', undefined, { Location: to, 'Cache-Control': 'no-store' });
       if (url.pathname === '/robots.txt') return send(res, 200, 'User-agent: *\nDisallow: /\n', TYPES['.txt'], { 'Cache-Control': 'public, max-age=3600' });
     }
+    if (url.pathname === '/api/admin/email' || url.pathname.startsWith('/api/admin/email/')) {
+      return handleEmailAdmin(req, res, url).catch((e) => { log.warn(`email admin failed: ${e.stack || e.message}`); sendAdmin(res, { status: 500, body: { ok: false, error: 'Server error' } }); });
+    }
     if (url.pathname.startsWith('/api/admin/')) {
       return admin.handle(req, url, () => readJson(req, 512 * 1024).catch(() => ({})))
         .then((r) => sendAdmin(res, r))
@@ -454,6 +565,10 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/feedback') {
       return handleFeedback(req, res, town, HUB_HOSTS.has(hostOf(req))).catch((e) => { log.warn(`feedback failed: ${e.message}`); send(res, 500, 'Server error'); });
     }
+    const onHubHost = HUB_HOSTS.has(hostOf(req));
+    if (req.method === 'POST' && !onHubHost && (url.pathname.startsWith('/api/email/') || url.pathname === '/email/confirm' || url.pathname === '/email/unsubscribe')) {
+      return handleEmail(req, res, url, town).catch((e) => { log.warn(`email failed: ${e.message}`); send(res, 500, 'Server error'); });
+    }
     if (req.method === 'POST' && url.pathname.startsWith('/api/push/')) {
       return handlePost(req, res, url, town).catch((e) => { log.warn(`post failed: ${e.message}`); send(res, 500, 'Server error'); });
     }
@@ -461,6 +576,13 @@ const server = http.createServer((req, res) => {
     // /privacy, /terms, /acceptable-use: the same text on thetown.buzz and every town site.
     const legal = legalFor(url.pathname);
     if (legal) return servePage(req, res, town, legalPage(legal), HUB_HOSTS.has(hostOf(req)));
+    if (!onHubHost && url.pathname === '/daily') return serveEmailPage(req, res, town, { ...signupPage(town, newsletter.openFor(town)), index: newsletter.openFor(town) });
+    if (!onHubHost && url.pathname === '/email/confirm') return serveEmailPage(req, res, town, confirmAsk(town, newsletter.peek(url.searchParams.get('t'), 'confirm'), url.searchParams.get('t') || ''));
+    if (!onHubHost && url.pathname === '/email/unsubscribe') {
+      const t = url.searchParams.get('t') || '';
+      return serveEmailPage(req, res, town, unsubAsk(town, t === 'test' ? null : newsletter.peek(t, 'unsub'), t));
+    }
+    if (/^\/(email|daily)(\.html|\.js)?$/.test(url.pathname) && url.pathname !== '/daily.js') return send(res, 404, 'Not found');
     if (url.pathname === '/feedback') return servePage(req, res, town, FEEDBACK_PAGE, HUB_HOSTS.has(hostOf(req)));
     if (/^\/(legal|feedback)(\.html)?$/.test(url.pathname)) return send(res, 404, 'Not found'); // only via the paths above
     if (HUB_HOSTS.has(hostOf(req))) {
@@ -528,6 +650,7 @@ function shutdown() {
   log.info('shutting down');
   scheduler.stop();
   imageFiller.stop();
+  newsletter.stop();
   clearInterval(backupTimer);
   server.close(() => { db.close(); process.exit(0); });
   setTimeout(() => process.exit(0), 5000).unref();

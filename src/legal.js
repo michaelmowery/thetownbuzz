@@ -13,14 +13,14 @@ export const LEGAL = {
   state: 'Colorado',
   contactEmail: 'telluridebuzz@gmail.com',
   minAge: 13,
-  lastUpdated: 'December 1, 2026',
+  lastUpdated: 'December 3, 2026',
 };
 
 const L = LEGAL;
 const mail = `<a href="mailto:${L.contactEmail}">${L.contactEmail}</a>`;
 
 const privacy = `
-<p class="lede">thetown.buzz is built to work without knowing who you are. There are no accounts for visitors, no ads, no tracking cookies, and we do not sell or share personal information.</p>
+<p class="lede">thetown.buzz is built to work without knowing who you are. There are no accounts for visitors, no ads, no tracking cookies, and we do not sell or share personal information. If you sign up for our daily email, we keep your email address for that and nothing else.</p>
 <p>This policy explains what little we do collect on thetown.buzz and every town site on it (for example telluride.thetown.buzz and telluride.buzz), together "the Service". The Service is run by ${L.operator} ("we", "us").</p>
 
 <h2>What we collect</h2>
@@ -36,8 +36,11 @@ const privacy = `
 <p>The Feedback, Report a problem and Suggest buttons open our own form. We keep what you send (and your name and email, only if you choose to give them), which site you sent it from and the page you came from, on our own server. If you email us instead, we receive your email address and message. We use these only to answer you and to improve the Service, and we delete messages once we no longer need them.</p>
 <h3>Editor and admin accounts</h3>
 <p>People who help run town sites have accounts. For them we store a name, an email address, a hashed password (never the password itself), which towns they edit, and a sign-in cookie that keeps them signed in. Visitors never need an account.</p>
-<h3>If we add email sign-up</h3>
-<p>We may later offer optional accounts or an email newsletter. If you sign up, we will store your email address and the settings you choose, use them only for what you signed up for, and let you unsubscribe or delete your account at any time. We will update this policy before that starts.</p>
+<h3>The Daily Buzz email</h3>
+<p>If you sign up for the Daily Buzz, a morning email about one town, we store your email address, the town you chose, when you signed up and confirmed, and when we last emailed you. We first send one email asking you to confirm; nothing else is sent until you do, and unconfirmed sign-ups are deleted after 7 days. We use your address only to send the email you asked for. Every email has an unsubscribe link that works in one click; after you unsubscribe we keep a record that you did, so we never email you by mistake, and you can ask us to delete it. We don't track whether you open the email or which links you click.</p>
+<p>We send these emails through Postmark (ActiveCampaign, LLC), which receives your email address and the email's content in order to deliver it, and tells us if an address bounces or marks our email as spam so we can stop sending to it (<a href="https://postmarkapp.com/privacy-policy" target="_blank" rel="noopener">Postmark's privacy policy</a>).</p>
+<h3>If we add accounts</h3>
+<p>We may later offer optional visitor accounts. If we do, we will update this policy before that starts.</p>
 
 <h2>Other services your browser talks to</h2>
 <p>Some parts of the page are loaded straight from other companies, so they see your IP address and browser type when you visit:</p>
@@ -49,7 +52,7 @@ const privacy = `
 <p>When you follow a link to a source, a map or a business, you leave the Service and that site's own privacy policy applies.</p>
 
 <h2>How we use it, and who else gets it</h2>
-<p>We use the information above only to run, secure and improve the Service and to answer you. We do not sell it, rent it, or share it for advertising. We share it only with the companies that help us run the Service (our hosting provider and, if we add email, an email delivery service), when the law requires it, or to protect the Service and its users. If the Service is ever sold or transferred, this policy will still apply to what we already hold.</p>
+<p>We use the information above only to run, secure and improve the Service and to answer you. We do not sell it, rent it, or share it for advertising. We share it only with the companies that help us run the Service (our hosting provider and our email delivery service, Postmark), when the law requires it, or to protect the Service and its users. If the Service is ever sold or transferred, this policy will still apply to what we already hold.</p>
 <p>Sponsored listings are paid for by businesses, but sponsors get no information about you. We may tell a sponsor how many times their listing was viewed or tapped, never who tapped it.</p>
 
 <h2>Children</h2>
@@ -59,6 +62,7 @@ const privacy = `
 <ul>
   <li>Turn on Do Not Track to stop visit counts.</li>
   <li>Turn alerts off in Settings, or in your browser's site settings.</li>
+  <li>Unsubscribe from the Daily Buzz with the link at the bottom of any email.</li>
   <li>Clear your browser's site data to remove your saved preferences.</li>
   <li>Email ${mail} to ask what we hold about you, to correct it, or to delete it. We will answer within 30 days. Depending on where you live (for example Colorado, California or the EU), you may have further rights under local law; we will honor them.</li>
 </ul>
