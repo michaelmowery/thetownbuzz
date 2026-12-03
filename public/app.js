@@ -1,5 +1,5 @@
 // Telluride.Buzz home screen. Polls /api/home every 60 s while visible.
-import { wxIcon, hourlyChart, dayRows, snowBars } from './wx.js?v=39';
+import { wxIcon, hourlyChart, dayRows, snowBars, checkLine, checkPanel } from './wx.js?v=40';
 import { skyTile, skyPanel } from './sky.js?v=39';
 import * as motion from './motion.js?v=1';
 
@@ -118,7 +118,8 @@ function renderWeather(w) {
     <div class="wx-now">${wxIcon(w.short, nowIsDay(w), 40)}<div class="big">${w.temp ?? '–'}°<small>${esc(w.unit || 'F')}</small></div></div>
     <div>${esc(w.short)}</div>
     <div class="muted">${w.hi != null ? `High ${w.hi}°` : ''}${w.hi != null && w.lo != null ? ' · ' : ''}${w.lo != null ? `Low ${w.lo}°` : ''}</div>
-    ${w.snow ? `<div><span class="snowline">❄ ${esc(w.snow)} new snow</span></div>` : ''}`);
+    ${w.snow ? `<div><span class="snowline">❄ ${esc(w.snow)} new snow</span></div>` : ''}
+    ${checkLine(w.check)}`);
 }
 
 function renderRoads(r) {
@@ -394,6 +395,7 @@ function panelWeather(w) {
       <div class="muted">${w.hi != null ? `High ${w.hi}°` : ''}${w.hi != null && w.lo != null ? ' · ' : ''}${w.lo != null ? `Low ${w.lo}°` : ''}${w.wind ? ` · Wind ${esc(w.wind)}` : ''}</div>
       ${w.snow ? `<div><span class="snowline">❄ ${esc(w.snow)} new snow</span></div>` : ''}</div></div>
     ${chart ? `<h3>Next 24 hours</h3><div class="p-card wx-chart-card">${chart}</div>` : ''}
+    <h3>Forecast check</h3>${checkPanel(w.check)}
     ${days ? `<h3>Next 7 days</h3><div class="p-card wx-days-card">${days}</div>` : ''}
     ${snow ? `<h3>Snow expected</h3><div class="p-card">${snow}</div>` : ''}
     ${periods ? `<h3>Forecast details</h3>${periods}` : ''}

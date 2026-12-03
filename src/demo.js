@@ -1,6 +1,7 @@
 // Sample data for local development and screenshots (DEMO=1). Never used in production.
 import fs from 'node:fs';
 import { buildRoadsTile } from './sources/cdot.js';
+import { addDays, localDay } from './forecast-check.js';
 
 // Telluride's highways from OpenStreetMap (simplified), so the demo map draws whole routes.
 const DEMO_SHAPES = JSON.parse(fs.readFileSync(new URL('./demo-shapes.json', import.meta.url), 'utf8'));
@@ -101,4 +102,19 @@ export function seedDemo(db, town) {
     { extId: 'demo-e5', sourceLabel: 'Town of Telluride', category: 'events', title: 'Noel Night on Main Street',
       summary: 'Colorado Avenue', link: '#', publishedAt: now - day, startsAt: evAt(9, 0) },
   ]);
+
+  // Three weeks of forecast vs. actual, so the weather panel's check has something to show.
+  const tz = town.timezone || 'America/Denver';
+  const today = localDay(tz, now);
+  for (let k = 21; k >= 0; k--) {
+    const d = addDays(today, -k), w = (k * 7) % 11;
+    const snowy = [1, 4, 5, 9, 15].includes(k);
+    const fc = { day: d, hi: 30 + w, lo: 10 + (w % 5), snowLo: snowy ? 2 : 0, snowHi: snowy ? 4 : 0, short: snowy ? 'Snow Likely' : 'Sunny' };
+    if (k === 1) Object.assign(fc, { hi: 34, lo: 14, snowLo: 2, snowHi: 4, short: 'Snow Likely' });
+    db.saveForecastCheck(town.id, '37.9375,-107.8123', fc);
+    if (k === 0) continue; // today: forecast only
+    const off = [2, -1, 3, 4, 0, 1, -2, 5][k % 8];
+    const act = k === 1 ? { hi: 29, lo: 11, snow: 6.5 } : { hi: fc.hi - off, lo: fc.lo - (off % 3), snow: snowy ? [3, 1.5, 0, 5, 2][k % 5] : (k === 12 ? 1.5 : 0) };
+    db.saveForecastActual(town.id, d, { ...act, station: 'Telluride, Telluride Regional Airport (KTEX)' });
+  }
 }

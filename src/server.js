@@ -25,6 +25,7 @@ import crypto from 'node:crypto';
 import { createAnalytics } from './analytics.js';
 import { skyFor } from './sky.js';
 import { compareData } from './compare.js';
+import { fillActuals, forecastCheck } from './forecast-check.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -103,6 +104,12 @@ if (DEMO) {
   };
   scheduler = startScheduler(db, towns, { log, afterRun });
   imageFiller = startImageFiller(db, { log });
+  // Forecast vs. actual: look up what really happened, once an hour (cheap when nothing is due).
+  const checkActuals = () => fillActuals(db, towns, { log })
+    .then((n) => { if (n) { log.info(`forecast check: ${n} day(s) filled in`); homeCache.clear(); } })
+    .catch((e) => log.warn(`forecast check: ${e.message}`));
+  setTimeout(checkActuals, 5 * 60e3);
+  setInterval(checkActuals, 3600e3);
 }
 
 // ---------- admin ----------
@@ -160,13 +167,20 @@ function home(town) {
     town: { id: town.id, name: town.name },
     serverTime: Date.now(),
     alerts: db.alerts(town.id),
-    tiles: db.getTiles(town.id),
+    tiles: withForecastCheck(db.getTiles(town.id), town),
     events: db.upcomingEvents(town.id, 40, 30),
     sky: skyFor(town),
     feed: db.feed(town.id, { limit: 40 }),
   });
   homeCache.set(town.id, { at: Date.now(), body });
   return body;
+}
+
+function withForecastCheck(tiles, town) {
+  if (tiles.weather) {
+    try { tiles.weather.check = forecastCheck(db, town); } catch (e) { log.warn(`[${town.id}] forecast check: ${e.message}`); }
+  }
+  return tiles;
 }
 
 // Every live town's weather and ski numbers, for the compare tables on the tiles.

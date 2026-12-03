@@ -168,3 +168,81 @@ export function snowBars(periods) {
       <span class="wx-sb-day">${esc(d.label)}</span></div>`;
   }).join('')}</div>`;
 }
+
+// ---------- forecast check: yesterday's forecast vs. what happened ----------
+
+const shortDay = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).replace(',', '');
+const longDay = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' });
+const snowFc = (s) => (!s || s[1] <= 0 ? 'None' : s[0] === s[1] ? `${s[1]}″` : `${s[0]}–${s[1]}″`);
+const snowAct = (x) => (x == null ? '–' : x < 0.1 ? 'None' : `${x}″`);
+
+/** Forecast minus actual for a temperature, in words: { text, cls }. */
+export function tempVerdict(fc, act) {
+  if (fc == null || act == null) return { text: '', cls: '' };
+  const d = act - fc;
+  if (Math.abs(d) <= 1) return { text: 'Spot on', cls: 'hit' };
+  return { text: `${Math.abs(d)}° ${d < 0 ? 'cooler' : 'warmer'}`, cls: Math.abs(d) <= 3 ? 'close' : 'miss' };
+}
+
+/** Snow range vs. estimated actual, in words. */
+export function snowVerdict(fc, act) {
+  if (act == null) return { text: '', cls: '' };
+  const lo = fc?.[0] ?? 0, hi = fc?.[1] ?? 0;
+  if (hi <= 0 && act < 0.5) return { text: 'None, as forecast', cls: 'hit' };
+  if (act >= lo - 0.5 && act <= hi + 0.5) return { text: 'In range', cls: 'hit' };
+  if (act > hi) return { text: hi <= 0 ? 'Surprise snow' : 'More than forecast', cls: 'miss' };
+  return { text: act < 0.5 ? 'Didn’t snow' : 'Less than forecast', cls: 'miss' };
+}
+
+/** One line for the Weather tile, once there is a result for yesterday. */
+export function checkLine(check) {
+  const y = check?.yesterday;
+  if (!y || y.actual.hi == null || y.forecast.hi == null) return '';
+  const v = tempVerdict(y.forecast.hi, y.actual.hi);
+  return `<div class="wx-check-line">Yesterday <b>${y.actual.hi}°</b>, forecast ${y.forecast.hi}° <span class="wx-v ${v.cls}">${esc(v.text)}</span></div>`;
+}
+
+function biasText(b, what) {
+  if (!b) return '';
+  const lean = b.word === 'on target' ? `${what} ran on target` : `${what} ran ${b.deg}° ${b.word === 'warm' ? 'too warm' : 'too cool'}`;
+  return `${lean}, within 3° on ${b.within3} of ${b.n} days.`;
+}
+
+/** The Forecast check section of the weather panel. Handles the first days before any result. */
+export function checkPanel(check) {
+  if (!check) {
+    return `<div class="p-card wx-check"><p class="wx-check-empty">Starting now: each day we save the National Weather Service forecast for tomorrow, then check it against what actually happened. The first result shows up the morning after next.</p></div>`;
+  }
+  const y = check.yesterday;
+  let top;
+  if (y) {
+    const rows = [
+      ['High', y.forecast.hi != null ? `${y.forecast.hi}°` : '–', y.actual.hi != null ? `${y.actual.hi}°` : '–', tempVerdict(y.forecast.hi, y.actual.hi)],
+      ['Low', y.forecast.lo != null ? `${y.forecast.lo}°` : '–', y.actual.lo != null ? `${y.actual.lo}°` : '–', tempVerdict(y.forecast.lo, y.actual.lo)],
+      ['Snow', snowFc(y.forecast.snow), snowAct(y.actual.snow), snowVerdict(y.forecast.snow, y.actual.snow)],
+    ];
+    top = `<div class="wx-check-head"><b>Yesterday, ${esc(shortDay(y.day))}</b>${y.forecast.short ? ` <span class="muted">forecast: ${esc(y.forecast.short)}</span>` : ''}</div>
+      <table class="wx-check-table"><thead><tr><th></th><th>Forecast</th><th>Actual</th><th></th></tr></thead><tbody>
+      ${rows.map(([k, f, a, v]) => `<tr><th>${k}</th><td>${f}</td><td><b>${a}</b></td><td><span class="wx-v ${v.cls}">${esc(v.text)}</span></td></tr>`).join('')}
+      </tbody></table>`;
+  } else {
+    top = `<p class="wx-check-empty">Tracking since ${esc(longDay(check.since))}. Yesterday’s forecast vs. actual shows up each morning after 9.</p>`;
+  }
+  const m = check.month || {};
+  const score = [
+    biasText(m.hi, 'Forecast highs'),
+    biasText(m.lo, 'Forecast lows'),
+    m.snow && (m.snow.forecastDays || m.snow.snowDays)
+      ? `Snow was forecast on ${m.snow.forecastDays} day${m.snow.forecastDays === 1 ? '' : 's'} and fell on ${m.snow.snowDays}: about ${m.snow.forecastTotal}″ forecast, ${m.snow.actualTotal}″ fell.` : '',
+  ].filter(Boolean);
+  const recent = (check.recent || []).filter((r) => r.actual.hi != null && r.forecast.hi != null);
+  const strip = recent.length > 1 ? `<div class="wx-check-strip">${recent.map((r) => {
+    const v = tempVerdict(r.forecast.hi, r.actual.hi);
+    return `<div class="wx-cs"><span class="wx-cs-day">${esc(shortDay(r.day).split(' ')[0])}</span><b>${r.actual.hi}°</b><span class="muted">fc ${r.forecast.hi}°</span><span class="wx-dot-v ${v.cls}" title="${esc(v.text)}"></span></div>`;
+  }).join('')}</div>` : '';
+  const src = y?.station || recent[0]?.station;
+  return `<div class="p-card wx-check">${top}
+    ${score.length ? `<div class="wx-check-score"><b>Last ${m.days} day${m.days === 1 ? '' : 's'}:</b> ${score.map(esc).join(' ')}</div>` : ''}
+    ${strip ? `<div class="wx-check-sub">Highs, forecast vs. actual</div>${strip}` : ''}
+    <p class="wx-check-note">Forecasts are the National Weather Service’s, saved the day before. ${src ? `Highs and lows measured at ${esc(src)}.` : 'Highs and lows come from the nearest weather station.'} Snow is an Open-Meteo estimate for town.</p></div>`;
+}

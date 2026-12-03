@@ -133,6 +133,24 @@ CREATE TABLE IF NOT EXISTS feedback (
   created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS feedback_status ON feedback (status, created_at);
+-- Forecast vs. actual (see forecast-check.js): one row per town per day.
+CREATE TABLE IF NOT EXISTS forecast_checks (
+  town_id     TEXT NOT NULL,
+  day         TEXT NOT NULL,            -- YYYY-MM-DD in the town's time zone
+  point       TEXT NOT NULL,            -- lat,lon the forecast was for
+  fc_hi       INTEGER,
+  fc_lo       INTEGER,                  -- the night before (ends that morning)
+  fc_snow_lo  REAL NOT NULL DEFAULT 0,  -- inches, NWS range
+  fc_snow_hi  REAL NOT NULL DEFAULT 0,
+  fc_short    TEXT,
+  fc_at       INTEGER NOT NULL,         -- last save, during the day before
+  obs_hi      INTEGER,
+  obs_lo      INTEGER,
+  obs_snow    REAL,                     -- inches, estimated
+  obs_station TEXT,
+  obs_at      INTEGER,
+  PRIMARY KEY (town_id, day)
+);
 -- People who sign in to the admin with their own email and password (admin or editor).
 -- The main admin password (ADMIN_PASSWORD / Admin settings) still works beside these.
 CREATE TABLE IF NOT EXISTS admin_users (
@@ -424,6 +442,28 @@ function wrap(db) {
     /** Saves a looked-up picture for every copy of that link ('' = none found). */
     setImageForLink(link, image) {
       db.prepare('UPDATE items SET image = ? WHERE link = ? AND image IS NULL').run(image || '', link);
+    },
+
+    /** Saves (or updates) the day-ahead forecast for f.day. Never touches a day that already has its actual. */
+    saveForecastCheck(townId, point, f) {
+      db.prepare(`INSERT INTO forecast_checks (town_id, day, point, fc_hi, fc_lo, fc_snow_lo, fc_snow_hi, fc_short, fc_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  ON CONFLICT (town_id, day) DO UPDATE SET point = excluded.point, fc_hi = excluded.fc_hi, fc_lo = excluded.fc_lo,
+                    fc_snow_lo = excluded.fc_snow_lo, fc_snow_hi = excluded.fc_snow_hi, fc_short = excluded.fc_short, fc_at = excluded.fc_at
+                  WHERE forecast_checks.obs_at IS NULL`)
+        .run(townId, f.day, point, f.hi, f.lo, f.snowLo, f.snowHi, f.short || '', Date.now());
+    },
+    /** Days before `beforeDay` (and from `fromDay`) with a forecast and no actual yet. */
+    forecastChecksDue(townId, beforeDay, fromDay) {
+      return db.prepare('SELECT day, point FROM forecast_checks WHERE town_id = ? AND obs_at IS NULL AND day < ? AND day >= ? ORDER BY day')
+        .all(townId, beforeDay, fromDay);
+    },
+    saveForecastActual(townId, day, a) {
+      db.prepare('UPDATE forecast_checks SET obs_hi = ?, obs_lo = ?, obs_snow = ?, obs_station = ?, obs_at = ? WHERE town_id = ? AND day = ?')
+        .run(a.hi, a.lo, a.snow, a.station || '', Date.now(), townId, day);
+    },
+    forecastChecks(townId, fromDay, toDay) {
+      return db.prepare('SELECT * FROM forecast_checks WHERE town_id = ? AND day >= ? AND day <= ? ORDER BY day').all(townId, fromDay, toDay);
     },
 
     setTile(townId, tile, data) {
