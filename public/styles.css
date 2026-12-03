@@ -1186,3 +1186,31 @@ main.legal li { margin-bottom: 6px; }
 .fb-note { font-size: 14px; margin-top: 8px; }
 main.fb { max-width: 680px; }
 .fb-error { color: var(--rust); font-weight: 600; margin: 6px 0 0; }
+
+/* Forecast check: yesterday's forecast vs. what happened */
+.wx-check-line { margin-top: 4px; font-size: 12.5px; color: var(--ink-2); }
+.wx-check-line b { color: var(--ink); }
+.wx-v { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
+.wx-v.hit { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.wx-v.close { background: var(--amber-soft); color: var(--ink); }
+.wx-v.miss { background: var(--rust-soft); color: var(--rust); }
+.wx-check-head { margin-bottom: 6px; }
+.wx-check-head .muted { margin-left: 4px; }
+.wx-check-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.wx-check-table th, .wx-check-table td { text-align: left; padding: 6px 4px; border-top: 1px solid var(--line); }
+.wx-check-table thead th { border-top: 0; font-size: 12px; font-weight: 600; color: var(--ink-2); padding-top: 0; }
+.wx-check-table tbody th { font-weight: 600; width: 3.6em; }
+.wx-check-table td b { font: 700 16px var(--slab); }
+.wx-check-score { margin-top: 10px; font-size: 13.5px; line-height: 1.45; }
+.wx-check-sub { margin-top: 12px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.wx-check-strip { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0 2px; }
+.wx-cs { flex: 1 0 52px; display: flex; flex-direction: column; align-items: center; gap: 1px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; font-size: 12px; }
+.wx-cs b { font: 700 15px var(--slab); }
+.wx-cs .muted { font-size: 11.5px; }
+.wx-cs-day { font-weight: 600; }
+.wx-dot-v { width: 8px; height: 8px; border-radius: 50%; margin-top: 2px; background: var(--line); }
+.wx-dot-v.hit { background: var(--ok); }
+.wx-dot-v.close { background: var(--amber); }
+.wx-dot-v.miss { background: var(--rust); }
+.wx-check-empty { margin: 0; font-size: 14px; line-height: 1.45; }
+.wx-check-note { margin: 10px 0 0; font-size: 12px; color: var(--ink-2); line-height: 1.4; }

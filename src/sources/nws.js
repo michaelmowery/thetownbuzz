@@ -1,6 +1,7 @@
 // National Weather Service (api.weather.gov): forecast for the Weather tile, and
 // active alerts for the banner and feed. No key needed; NWS asks for a User-Agent.
 import { fetchJson } from '../http.js';
+import { dayAhead } from '../forecast-check.js';
 
 const BASE = 'https://api.weather.gov';
 const LABEL = 'National Weather Service';
@@ -101,7 +102,11 @@ export function nwsJobs(town, { get = fetchJson } = {}) {
           get(pt.forecast),
           pt.forecastHourly ? get(pt.forecastHourly).catch(() => null) : null,
         ]);
-        db.setTile(town.id, 'weather', forecastToTile(forecast, hourly, town));
+        const tile = forecastToTile(forecast, hourly, town);
+        db.setTile(town.id, 'weather', tile);
+        // Keep tomorrow's forecast so it can be checked against what really happens.
+        const next = dayAhead(tile, town.timezone || 'America/Denver');
+        if (next && db.saveForecastCheck) db.saveForecastCheck(town.id, town.nws.point, next);
       },
     },
   ];
