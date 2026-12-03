@@ -1,7 +1,13 @@
 // Minimal RSS 2.0 / Atom parser. No dependencies; tolerant of the CivicPlus and
 // WordPress feeds the pilot uses. Not a general XML parser.
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  // Typographic marks WordPress writes as named entities: '5&rdquo; 24 hours' must read
+  // as 5 inches (Silverton Mountain's snow report), and titles keep their quotes and dashes.
+  rsquo: '\u2019', lsquo: '\u2018', rdquo: '\u201d', ldquo: '\u201c', ndash: '\u2013', mdash: '\u2014',
+  hellip: '\u2026', prime: '\u2032', Prime: '\u2033', deg: '\u00b0', middot: '\u00b7',
+};
 
 export function decodeEntities(s) {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
@@ -9,7 +15,7 @@ export function decodeEntities(s) {
       const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
       return Number.isFinite(code) ? String.fromCodePoint(code) : m;
     }
-    return ENTITIES[e.toLowerCase()] ?? m;
+    return ENTITIES[e] ?? ENTITIES[e.toLowerCase()] ?? m;
   });
 }
 

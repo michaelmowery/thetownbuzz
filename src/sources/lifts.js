@@ -103,9 +103,11 @@ function fromText(text, valueFirst = false) {
   // Prefer a number with an inch mark after the label: Telluride's page has
   // "8" last 24 hr Details Lifts Status 0/17" before its "Last 24 hours 8"" row,
   // and the bare 0 there is the lift count, not the snowfall.
+  // A number written with a thousands comma ("mid mountain elevation of 11,800'") is an
+  // elevation, never snow, so it's skipped (Silverton Mountain posts no base depth).
   const after = (label) => {
     const m = t.match(new RegExp(`${label}[^0-9]{0,25}(\\d+(?:\\.\\d+)?)\\s*(?:"|”|″|in\\b|inches|cm)`, 'i'))
-      || t.match(new RegExp(`${label}[^0-9]{0,25}(\\d+(?:\\.\\d+)?)`, 'i'));
+      || t.match(new RegExp(`${label}[^0-9]{0,25}(\\d+(?:\\.\\d+)?)(?![\\d,]*,\\d)`, 'i'));
     return m ? num(m[1]) : null;
   };
   // A short word or two after a known condition label: "Current snow condition Variable".
