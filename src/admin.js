@@ -675,6 +675,15 @@ export function serverSettings(env = {}, info = {}) {
       shown('Umami address (inside the server)', 'UMAMI_URL', 'http://umami:3000'),
       shown('Umami dashboard', 'UMAMI_DASHBOARD_URL', 'https://analytics.meander.me', 'Where the Analytics link at the top goes.'),
     ] },
+    { title: 'Daily Buzz email (Postmark)', items: [
+      secret('Postmark server token', 'POSTMARK_SERVER_TOKEN', 'Turns sending on. From Postmark: your server > API Tokens. Without it emails only go to the log.'),
+      shown('From address', 'EMAIL_FROM', 'daily@thetown.buzz', 'Must be on a domain verified in Postmark. Each town\u2019s name is shown as the sender.'),
+      shown('Replies go to', 'EMAIL_REPLY_TO', 'feedback@thetown.buzz'),
+      shown('Mailing address', 'EMAIL_POSTAL_ADDRESS', '', 'Printed in every daily email (US law). Daily emails don\u2019t go out without it.'),
+      secret('Webhook key', 'POSTMARK_WEBHOOK_KEY', 'Lets Postmark tell us about bounces, spam complaints and unsubscribes.'),
+      ...optional('Broadcast stream', 'POSTMARK_BROADCAST_STREAM'),
+      ...optional('Transactional stream', 'POSTMARK_TRANSACTIONAL_STREAM'),
+    ] },
     { title: 'Push alerts', items: [
       fact('Push alerts', info.push ? 'On' : 'Off'),
       fact('Phones and browsers signed up', info.pushSubscribers ?? ''),

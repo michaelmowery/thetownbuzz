@@ -168,6 +168,34 @@ CREATE TABLE IF NOT EXISTS admin_users (
   created_by    TEXT,
   last_login    INTEGER
 );
+-- The Daily Buzz email (src/newsletter.js): one row per address per town. Double opt-in:
+-- 'pending' until the confirm link is used. Ended rows stay (status unsubscribed |
+-- bounced | complained) so a bounce or complaint is never mailed again by accident.
+CREATE TABLE IF NOT EXISTS email_subs (
+  id            INTEGER PRIMARY KEY,
+  email         TEXT NOT NULL,          -- lowercased
+  town_id       TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'pending', -- pending | active | unsubscribed | bounced | complained
+  created_at    INTEGER NOT NULL,
+  confirm_sent  INTEGER,
+  confirmed_at  INTEGER,
+  ended_at      INTEGER,
+  last_sent     INTEGER,
+  UNIQUE (email, town_id)
+);
+CREATE INDEX IF NOT EXISTS email_subs_town ON email_subs (town_id, status);
+-- One row per newsletter send (daily or test), for the admin's Email page.
+CREATE TABLE IF NOT EXISTS email_sends (
+  id          INTEGER PRIMARY KEY,
+  town_id     TEXT NOT NULL,
+  kind        TEXT NOT NULL,            -- daily | test
+  day         TEXT,                     -- yyyy-mm-dd in the town's time zone
+  subject     TEXT NOT NULL DEFAULT '',
+  sent        INTEGER NOT NULL DEFAULT 0,
+  failed      INTEGER NOT NULL DEFAULT 0,
+  error       TEXT,
+  at          INTEGER NOT NULL
+);
 `;
 
 export function openDb(file) {
@@ -258,7 +286,7 @@ function wrap(db) {
       db.exec('BEGIN');
       try {
         for (const t of ['towns']) db.prepare(`DELETE FROM ${t} WHERE id = ?`).run(id);
-        for (const t of ['sources', 'source_status', 'tiles', 'items', 'push_subs', 'pushed_alerts', 'latest_push', 'resources']) db.prepare(`DELETE FROM ${t} WHERE town_id = ?`).run(id);
+        for (const t of ['sources', 'source_status', 'tiles', 'items', 'push_subs', 'pushed_alerts', 'latest_push', 'resources', 'email_subs']) db.prepare(`DELETE FROM ${t} WHERE town_id = ?`).run(id);
         db.exec('COMMIT');
       } catch (e) { db.exec('ROLLBACK'); throw e; }
     },

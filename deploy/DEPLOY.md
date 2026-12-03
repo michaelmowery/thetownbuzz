@@ -48,6 +48,27 @@ cd /opt/telluride-buzz && git pull && docker compose up -d --build
 - Send a test notification to every subscribed device:
   `docker compose exec buzz node --experimental-sqlite --no-warnings src/push-test.js "Test" "Hello from Buzz"`
 
+## Daily Buzz email (Postmark)
+
+The morning email per town (src/newsletter.js). Until `POSTMARK_SERVER_TOKEN` is set,
+emails only go to the log. In Postmark: one server, its default transactional stream
+`outbound` (confirm links) and a Broadcasts stream named `broadcast` (the daily email).
+Verify the thetown.buzz domain (DKIM TXT + Return-Path CNAME at Porkbun).
+
+Add to `/opt/telluride-buzz/.env`, then `docker compose up -d --force-recreate`:
+
+```
+POSTMARK_SERVER_TOKEN=...          # Postmark: server > API Tokens
+EMAIL_POSTAL_ADDRESS=...           # mailing address printed in every daily email (required to send)
+POSTMARK_WEBHOOK_KEY=...           # any long random string, e.g. openssl rand -hex 24
+# optional: EMAIL_FROM (daily@thetown.buzz), EMAIL_REPLY_TO (feedback@thetown.buzz)
+```
+
+Webhook: in Postmark, add a webhook on the `broadcast` stream (Bounce, Spam Complaint,
+Subscription Change) pointing at
+`https://telluride.thetown.buzz/api/email/postmark?key=<POSTMARK_WEBHOOK_KEY>`.
+Per-town on/off, send time, preview and test sends: admin > Email.
+
 ## Backups
 
 - In-app: nightly SQLite copy in `/opt/telluride-buzz/data/backups/` (7 days). Back up `data/vapid.json` too.

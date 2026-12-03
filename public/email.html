@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-town="{{townId}}" data-town-theme="{{townTheme}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{pageTitle}} · {{site}}</title>
+  <meta name="description" content="{{pageDescription}}">
+  {{seo}}
+  <meta name="theme-color" content="{{themeColor}}">
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@500;700&family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/styles.css?v=47">
+  <script src="/theme.js?v=39"></script>
+  <script src="/towns.js?v=41" defer></script>
+  <script src="/daily.js?v=1" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand-wrap">
+      <a class="brand" href="/" id="brand" aria-label="{{site}} home">{{logo}}</a>
+      {{townMenu}}
+    </div>
+    <a class="back" href="/">← Back</a>
+  </header>
+
+  <main class="about fb daily">
+    <h1>{{h1}}</h1>
+    {{emailBody}}
+  </main>
+
+  <footer class="foot">
+    <p class="fine"><a href="/">Home</a> · {{legalLinks}} · Not for emergencies: call 911.</p>
+    <p class="fine build">{{buildLabel}}</p>
+  </footer>
+</body>
+</html>

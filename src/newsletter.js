@@ -1,0 +1,464 @@
+// The Daily Buzz: a morning email per town (alerts, weather, roads, snow, today's
+// events, top stories, sunrise and sunset), sent through Postmark (src/postmark.js).
+//
+// - Sign-up is double opt-in: /api/email/subscribe saves a 'pending' row and emails a
+//   confirm link; nothing else is sent until it is used. Pending rows go after 7 days.
+// - Confirm and unsubscribe links carry an HMAC of the row id (key kept in meta), so
+//   there is nothing secret in the table and old confirm links die on re-sign-up.
+//   Opening a link shows a page with a button; the POST does the work, so mail
+//   scanners that open links can't confirm or unsubscribe anyone. Unsubscribe also
+//   takes RFC 8058 one-click POSTs from Gmail and Yahoo (List-Unsubscribe-Post header).
+// - Each town has an on/off switch and a send time (default 6:30 in its own time zone)
+//   on the admin's Email page. A town's email goes once per local day, within 3 hours
+//   of its send time (a server that was down all morning skips that day).
+// - Postmark's webhook (/api/email/postmark?key=...) turns off addresses that hard
+//   bounce, mark the email as spam, or unsubscribe with Postmark's own link.
+import crypto from 'node:crypto';
+import { createLimiter } from './feedback.js';
+import { localDate } from './sky.js';
+import { LEGAL } from './legal.js';
+import { TOWN_THEMES, townTheme, townUrl } from './brand.js';
+
+export const DEFAULT_TIME = '06:30';
+export const SEND_WINDOW_MIN = 180;       // send no later than this after the send time
+const PENDING_DAYS = 7;
+const RESEND_CONFIRM_MS = 10 * 60e3;       // one confirm email per address per 10 minutes
+const CONFIRMS_PER_HOUR = 200;             // all addresses together (keeps abuse from burning our sender reputation)
+const MIN_FILL_MS = 1500;
+const SETTINGS_KEY = 'newsletter_towns';   // meta: { [townId]: { on, time } }
+const SECRET_KEY = 'newsletter_secret';
+const LAST_KEY = (id) => `newsletter_last:${id}`;
+export const EMAIL_RE = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[a-z]{2,}$/i;
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const siteOf = (town) => town.brand?.siteName || `${town.name} Buzz`;
+const baseOf = (town) => townUrl(town).replace(/\/$/, '');
+const safeUrl = (u) => (/^https?:\/\//i.test(String(u || '')) ? String(u) : '');
+
+/** Local date and HH:MM in a time zone. */
+export function localParts(tz, t = Date.now()) {
+  const hm = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(t);
+  return { ymd: localDate(tz, t), hm };
+}
+const toMin = (hm) => { const [h, m] = String(hm).split(':').map(Number); return h * 60 + m; };
+export const validTime = (s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s || ''));
+
+/** Is this town's email due now? */
+export function isDue({ tz, time = DEFAULT_TIME, lastDay = null, now = Date.now() }) {
+  const { ymd, hm } = localParts(tz, now);
+  if (lastDay === ymd) return false;
+  const late = toMin(hm) - toMin(time);
+  return late >= 0 && late < SEND_WINDOW_MIN;
+}
+
+/** Check a sign-up form. Returns { ok, email } or { ok: false, error, silent? }. */
+export function checkSignup(body = {}, now = Date.now()) {
+  if (body.website) return { ok: false, silent: true, error: 'spam' };
+  const opened = Number(body.openedAt);
+  if (opened && now - opened < MIN_FILL_MS) return { ok: false, silent: true, error: 'too fast' };
+  const email = String(body.email || '').trim().toLowerCase();
+  if (!email || email.length > 200 || !EMAIL_RE.test(email)) return { ok: false, error: "That email address doesn't look right." };
+  return { ok: true, email };
+}
+
+// ---------- the email itself ----------
+
+const fmtTime = (tz, t) => new Date(t).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
+const fmtDay = (tz, t) => new Date(t).toLocaleDateString('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric' });
+const shortDay = (tz, t) => new Date(t).toLocaleDateString('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric' });
+const clip = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s; };
+
+/**
+ * What goes in a town's email today, from what the site already shows. Pure: give it
+ * { alerts, tiles, events, feed, sky } (as the API has them). Returns null when there
+ * is nothing worth sending.
+ */
+export function digestContent(town, data, now = Date.now()) {
+  const tz = town.timezone || 'America/Denver';
+  const today = localDate(tz, now);
+  const alerts = (data.alerts || []).slice(0, 3);
+  const alertIds = new Set(alerts.map((a) => a.id));
+  const w = data.tiles?.weather;
+  const weather = w?.ok ? {
+    short: w.periods?.[0]?.short || w.short || '', hi: w.hi, lo: w.lo, unit: w.unit || 'F', snow: w.snow || null,
+    detail: clip(w.periods?.[0]?.detail || '', 260), name: w.periods?.[0]?.name || 'Today',
+    later: w.periods?.[1] ? { name: w.periods[1].name, detail: clip(w.periods[1].detail, 200) } : null,
+    link: safeUrl(w.link), source: w.sourceLabel || 'National Weather Service',
+  } : null;
+  const r = data.tiles?.roads;
+  const roads = r?.ok && r.routes?.length ? {
+    routes: r.routes.slice(0, 6).map((x) => ({ label: x.label, status: x.status, level: x.level })),
+    link: safeUrl(r.link), source: r.sourceLabel || '', fine: r.shortName || '',
+  } : null;
+  const l = data.tiles?.lifts;
+  const snow = l?.ok && [l.new24, l.base, l.liftsOpen].some((x) => x != null) ? {
+    new24: l.new24, overnight: l.overnight, base: l.base, condition: l.condition || '',
+    lifts: l.liftsOpen != null && l.liftsTotal ? `${l.liftsOpen} of ${l.liftsTotal}` : null,
+    trails: l.trailsOpen != null && l.trailsTotal ? `${l.trailsOpen} of ${l.trailsTotal}` : null,
+    link: safeUrl(l.link), source: l.sourceLabel || '',
+  } : null;
+  const events = (data.events || []).filter((e) => e.startsAt && localDate(tz, e.startsAt) === today).slice(0, 6)
+    .map((e) => ({ title: clip(e.title, 120), time: fmtTime(tz, e.startsAt), link: safeUrl(e.link), source: e.sourceLabel || '' }));
+  const skip = new Set(['events', 'weather', 'lifts', 'roads']);
+  const stories = (data.feed || [])
+    .filter((x) => !alertIds.has(x.id) && !skip.has(x.category) && x.publishedAt > now - 48 * 3600e3)
+    .slice(0, 6)
+    .map((x) => ({ title: clip(x.title, 140), summary: clip(x.summary, 180), link: safeUrl(x.link), source: x.sourceLabel || '' }));
+  const sky = data.sky?.ok && data.sky.today?.sunrise ? {
+    sunrise: fmtTime(tz, data.sky.today.sunrise), sunset: data.sky.today.sunset ? fmtTime(tz, data.sky.today.sunset) : null,
+    moon: data.sky.moon?.name || null,
+  } : null;
+  if (!alerts.length && !weather && !roads && !snow && !events.length && !stories.length) return null;
+  return {
+    site: siteOf(town), townName: town.name, url: baseOf(town), day: fmtDay(tz, now), shortDay: shortDay(tz, now), today,
+    color: TOWN_THEMES[townTheme(town)],
+    alerts: alerts.map((a) => ({ title: a.title, summary: clip(a.summary, 240), link: safeUrl(a.link), source: a.sourceLabel || '' })),
+    weather, roads, snow, events, stories, sky,
+  };
+}
+
+export function digestSubject(c) {
+  const lead = c.alerts[0]?.title
+    || (c.weather ? `${c.weather.short}${c.weather.hi != null ? `, high ${c.weather.hi}°` : ''}` : '')
+    || c.stories[0]?.title || `Today in ${c.townName}`;
+  return clip(`${c.shortDay}: ${lead}`, 110);
+}
+
+const UNSUB = '%%UNSUBSCRIBE_URL%%'; // replaced per person at send time
+
+/** HTML and plain text for one day's email. The footer's unsubscribe link is filled per person. */
+export function renderDigest(c, { postalAddress = '' } = {}) {
+  const a = (href, text, style = '') => (href ? `<a href="${esc(href)}" style="color:${c.color};${style}">${esc(text)}</a>` : esc(text));
+  const h2 = (t) => `<h2 style="font:700 17px Georgia,'Times New Roman',serif;color:#1d2731;margin:26px 0 8px;padding-bottom:4px;border-bottom:1px solid #e3e7eb">${esc(t)}</h2>`;
+  const src = (s, href) => (s ? `<p style="margin:4px 0 0;font-size:12px;color:#6b7781">${href ? a(href, s, 'color:#6b7781') : esc(s)}</p>` : '');
+  const p = (html, style = '') => `<p style="margin:0 0 6px;${style}">${html}</p>`;
+  const deg = (n, u) => (n == null ? '' : `${n}°${u === 'C' ? 'C' : ''}`);
+  const LEVEL = { closed: '#b3261e', caution: '#a86200', ok: '#2e7d32', unknown: '#6b7781' };
+  const parts = [];
+  const text = [`${c.site.toUpperCase()} · THE DAILY BUZZ`, c.day, ''];
+
+  if (c.alerts.length) {
+    parts.push(...c.alerts.map((x) => `<div style="background:#fdecea;border-left:4px solid #b3261e;padding:10px 12px;margin:0 0 10px;border-radius:4px">
+      ${p(`<strong style="color:#b3261e">${a(x.link, x.title, 'color:#b3261e')}</strong>`)}${x.summary ? p(esc(x.summary), 'font-size:14px') : ''}${src(x.source)}</div>`));
+    c.alerts.forEach((x) => text.push(`ALERT: ${x.title}`, x.summary, x.link, ''));
+  }
+  if (c.weather) {
+    const w = c.weather;
+    const hl = [w.hi != null && `High ${deg(w.hi, w.unit)}`, w.lo != null && `low ${deg(w.lo, w.unit)}`].filter(Boolean).join(', ');
+    parts.push(h2('Weather'),
+      p(`<strong>${esc(w.short)}</strong>${hl ? ` · ${esc(hl)}` : ''}${w.snow ? ` · New snow ${esc(w.snow)}` : ''}`),
+      w.detail ? p(`${esc(w.name)}: ${esc(w.detail)}`, 'font-size:14px;color:#3c4852') : '',
+      w.later?.detail ? p(`${esc(w.later.name)}: ${esc(w.later.detail)}`, 'font-size:14px;color:#3c4852') : '',
+      src(w.source, w.link));
+    text.push('WEATHER', `${w.short}${hl ? ` · ${hl}` : ''}${w.snow ? ` · New snow ${w.snow}` : ''}`, w.detail ? `${w.name}: ${w.detail}` : '', '');
+  }
+  if (c.roads) {
+    parts.push(h2('Roads'), ...c.roads.routes.map((x) => p(`<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${LEVEL[x.level] || LEVEL.unknown};margin-right:6px"></span><strong>${esc(x.label)}</strong> · ${esc(x.status)}`)),
+      src(c.roads.source, c.roads.link));
+    text.push('ROADS', ...c.roads.routes.map((x) => `${x.label}: ${x.status}`), '');
+  }
+  if (c.snow) {
+    const s = c.snow;
+    const bits = [s.new24 != null && `${s.new24}" new in 24 h`, s.base != null && `${s.base}" base`, s.lifts && `${s.lifts} lifts open`, s.trails && `${s.trails} trails`, s.condition].filter(Boolean);
+    parts.push(h2('Lifts & snow'), p(esc(bits.join(' · '))), src(s.source, s.link));
+    text.push('LIFTS & SNOW', bits.join(' · '), '');
+  }
+  if (c.events.length) {
+    parts.push(h2('Today'), ...c.events.map((e) => p(`<span style="color:#6b7781;font-size:14px">${esc(e.time)}</span> &nbsp;${a(e.link, e.title)}`)));
+    text.push('TODAY', ...c.events.map((e) => `${e.time}  ${e.title}${e.link ? ` <${e.link}>` : ''}`), '');
+  }
+  if (c.stories.length) {
+    parts.push(h2('Top stories'), ...c.stories.map((x) => `<div style="margin:0 0 12px">${p(`<strong>${a(x.link, x.title, 'text-decoration:none')}</strong>`)}${x.summary ? p(esc(x.summary), 'font-size:14px;color:#3c4852') : ''}${src(x.source)}</div>`));
+    text.push('TOP STORIES', ...c.stories.flatMap((x) => [`${x.title} (${x.source})`, x.link, '']));
+  }
+  if (c.sky) {
+    const line = [`Sunrise ${c.sky.sunrise}`, c.sky.sunset && `sunset ${c.sky.sunset}`, c.sky.moon].filter(Boolean).join(' · ');
+    parts.push(h2('Sun & moon'), p(esc(line)));
+    text.push('SUN & MOON', line, '');
+  }
+  const address = postalAddress ? `${LEGAL.operator}, ${postalAddress}` : LEGAL.operator;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(c.site)}</title></head>
+<body style="margin:0;padding:0;background:#f2f4f6">
+<div style="display:none;max-height:0;overflow:hidden">${esc(digestSubject(c))}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f4f6"><tr><td align="center" style="padding:16px 8px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:8px;overflow:hidden">
+<tr><td style="background:${c.color};padding:18px 22px;color:#ffffff">
+  <div style="font:700 22px Georgia,'Times New Roman',serif">${esc(c.site)}</div>
+  <div style="font:14px Arial,Helvetica,sans-serif;opacity:.9">The Daily Buzz · ${esc(c.day)}</div>
+</td></tr>
+<tr><td style="padding:18px 22px 8px;font:15px/1.45 Arial,Helvetica,sans-serif;color:#1d2731">
+${parts.join('\n')}
+<p style="margin:26px 0 8px;text-align:center"><a href="${esc(c.url)}/" style="display:inline-block;background:${c.color};color:#ffffff;text-decoration:none;font-weight:bold;padding:10px 18px;border-radius:6px">Open ${esc(c.site)} for live updates</a></p>
+</td></tr>
+<tr><td style="padding:14px 22px 20px;font:12px/1.5 Arial,Helvetica,sans-serif;color:#6b7781;border-top:1px solid #e3e7eb">
+  You're getting this because you signed up for the Daily Buzz for ${esc(c.townName)} at ${a(`${c.url}/`, c.url.replace(/^https?:\/\//, ''), 'color:#6b7781')}.
+  Not for emergencies: call 911. Every item links to its source.<br>
+  <a href="${UNSUB}" style="color:#6b7781">Unsubscribe</a> · <a href="${esc(c.url)}/privacy" style="color:#6b7781">Privacy</a><br>
+  ${esc(address)}
+</td></tr>
+</table></td></tr></table></body></html>`;
+  text.push(`Live updates: ${c.url}/`, '', `You're getting this because you signed up for the Daily Buzz for ${c.townName}. Not for emergencies: call 911.`,
+    `Unsubscribe: ${UNSUB}`, address);
+  return { subject: digestSubject(c), html, text: text.filter((x, i, all) => !(x === '' && all[i - 1] === '')).join('\n') };
+}
+
+export function confirmMessage(town, link) {
+  const site = siteOf(town);
+  const color = TOWN_THEMES[townTheme(town)];
+  return {
+    subject: `Confirm your ${site} Daily Buzz email`,
+    html: `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#f2f4f6;font:15px/1.5 Arial,Helvetica,sans-serif;color:#1d2731">
+<div style="max-width:520px;margin:0 auto;background:#fff;border-radius:8px;padding:22px">
+<h1 style="font:700 20px Georgia,serif;margin:0 0 12px">One click to go</h1>
+<p>Someone (hopefully you) asked for the Daily Buzz for ${esc(town.name)}: a short morning email with alerts, weather, roads, snow, today's events and the top local stories.</p>
+<p style="text-align:center;margin:22px 0"><a href="${esc(link)}" style="background:${color};color:#fff;text-decoration:none;font-weight:bold;padding:11px 20px;border-radius:6px;display:inline-block">Yes, send me the Daily Buzz</a></p>
+<p style="font-size:13px;color:#6b7781">If you didn't ask for this, ignore this email and you won't hear from us again. The link works for ${PENDING_DAYS} days.</p>
+<p style="font-size:13px;color:#6b7781">${esc(site)} · ${esc(LEGAL.operator)}</p>
+</div></body></html>`,
+    text: `Someone (hopefully you) asked for the Daily Buzz for ${town.name}: a short morning email with alerts, weather, roads, snow, today's events and the top local stories.\n\nConfirm here: ${link}\n\nIf you didn't ask for this, ignore this email and you won't hear from us again. The link works for ${PENDING_DAYS} days.\n\n${site} · ${LEGAL.operator}`,
+  };
+}
+
+// ---------- subscribers, sending, links ----------
+
+export function createNewsletter({ db, sender, getTowns, env = process.env, log = console, now: clock = () => Date.now(), getData, allowLogOnly = false }) {
+  const raw = db.raw;
+  let secret = db.getMeta(SECRET_KEY);
+  if (!secret) { secret = crypto.randomBytes(32).toString('base64url'); db.setMeta(SECRET_KEY, secret); }
+  const mac = (...parts) => crypto.createHmac('sha256', secret).update(parts.join(':')).digest('base64url').slice(0, 32);
+  const same = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+  const postalAddress = () => String(env.EMAIL_POSTAL_ADDRESS || '').trim();
+  const limit = createLimiter();
+  let confirmsThisHour = { at: 0, n: 0 };
+
+  const settingsAll = () => { try { return JSON.parse(db.getMeta(SETTINGS_KEY) || '{}') || {}; } catch { return {}; } };
+  const settingsFor = (id) => ({ on: true, time: DEFAULT_TIME, ...(settingsAll()[id] || {}) });
+  const townById = (id) => getTowns().find((t) => t.id === id) || null;
+  /**
+   * Is sign-up open on this town's site? Live towns that are switched on, and only once
+   * real sending works (a confirm email that only goes to the log would strand people).
+   * allowLogOnly: demo mode and tests.
+   */
+  const openFor = (town) => !!town && town.status !== 'draft' && settingsFor(town.id).on && (!!sender.live || allowLogOnly);
+
+  const row = (id) => raw.prepare('SELECT * FROM email_subs WHERE id = ?').get(Number(id)) || null;
+  const confirmToken = (r) => `${r.id}.${mac('confirm', r.id, r.created_at)}`;
+  const unsubToken = (r) => `${r.id}.${mac('unsub', r.id)}`;
+  function fromToken(token, kind) {
+    const m = String(token || '').match(/^(\d+)\.([\w-]{32})$/);
+    if (!m) return null;
+    const r = row(m[1]);
+    if (!r) return null;
+    const want = kind === 'confirm' ? mac('confirm', r.id, r.created_at) : mac('unsub', r.id);
+    return same(want, m[2]) ? r : null;
+  }
+  const linkFor = (town, path, token) => `${townUrl(town).replace(/\/$/, '')}${path}?t=${encodeURIComponent(token)}`;
+
+  async function sendConfirm(town, r) {
+    const n = clock();
+    if (n - confirmsThisHour.at > 3600e3) confirmsThisHour = { at: n, n: 0 };
+    if (++confirmsThisHour.n > CONFIRMS_PER_HOUR) throw new Error('Too many sign-ups right now. Please try again in an hour.');
+    const m = confirmMessage(town, linkFor(town, '/email/confirm', confirmToken(r)));
+    await sender.sendOne({ to: r.email, ...m, tag: 'confirm', metadata: { town: town.id } });
+    raw.prepare('UPDATE email_subs SET confirm_sent = ? WHERE id = ?').run(n, r.id);
+  }
+
+  /** A sign-up from a town site. Always answers the same way, so it can't be used to look up who subscribes. */
+  async function subscribe(town, body, ip = '') {
+    if (!openFor(town)) return { ok: false, status: 404, error: "This town's email isn't open for sign-ups yet." };
+    if (!limit(ip, clock())) return { ok: false, status: 429, error: "You've tried a few times already. Please wait a few minutes." };
+    const c = checkSignup(body, clock());
+    if (!c.ok) return c.silent ? { ok: true } : { ok: false, status: 400, error: c.error };
+    const n = clock();
+    let r = raw.prepare('SELECT * FROM email_subs WHERE email = ? AND town_id = ?').get(c.email, town.id);
+    if (r && (r.status === 'active' || r.status === 'bounced' || r.status === 'complained')) return { ok: true };
+    if (r && r.status === 'pending' && r.confirm_sent && n - r.confirm_sent < RESEND_CONFIRM_MS) return { ok: true };
+    if (!r) {
+      const id = Number(raw.prepare('INSERT INTO email_subs (email, town_id, status, created_at) VALUES (?, ?, ?, ?)').run(c.email, town.id, 'pending', n).lastInsertRowid);
+      r = row(id);
+    } else if (r.status === 'unsubscribed') {
+      raw.prepare("UPDATE email_subs SET status = 'pending', created_at = ?, confirmed_at = NULL, ended_at = NULL WHERE id = ?").run(n, r.id);
+      r = row(r.id);
+    }
+    try {
+      await sendConfirm(town, r);
+    } catch (e) {
+      log.warn?.(`newsletter: confirm email failed for ${town.id}: ${e.message}`);
+      return { ok: false, status: 502, error: /Too many/.test(e.message) ? e.message : "We couldn't send the confirm email just now. Please try again in a few minutes." };
+    }
+    log.info?.(`newsletter: sign-up for ${town.id} (confirm sent)`);
+    return { ok: true };
+  }
+
+  /** Look a link up without changing anything (the page shown before the button). */
+  function peek(token, kind) {
+    const r = fromToken(token, kind);
+    if (!r) return null;
+    return { email: r.email, town: townById(r.town_id), status: r.status };
+  }
+  function confirm(token) {
+    const r = fromToken(token, 'confirm');
+    if (!r) return null;
+    if (r.status === 'pending') raw.prepare("UPDATE email_subs SET status = 'active', confirmed_at = ? WHERE id = ?").run(clock(), r.id);
+    if (r.status === 'pending') log.info?.(`newsletter: confirmed for ${r.town_id}`);
+    return { email: r.email, town: townById(r.town_id), status: r.status === 'pending' ? 'active' : r.status };
+  }
+  function unsubscribe(token) {
+    const r = fromToken(token, 'unsub');
+    if (!r) return null;
+    if (r.status === 'active' || r.status === 'pending') {
+      raw.prepare("UPDATE email_subs SET status = 'unsubscribed', ended_at = ? WHERE id = ?").run(clock(), r.id);
+      log.info?.(`newsletter: unsubscribed from ${r.town_id}`);
+    }
+    return { email: r.email, town: townById(r.town_id), status: 'unsubscribed' };
+  }
+
+  function end(email, status, townId = null) {
+    const e = String(email || '').trim().toLowerCase();
+    if (!e) return 0;
+    const sql = `UPDATE email_subs SET status = ?, ended_at = ? WHERE email = ? AND status IN ('active', 'pending')${townId ? ' AND town_id = ?' : ''}`;
+    return Number(raw.prepare(sql).run(status, clock(), e, ...(townId ? [townId] : [])).changes);
+  }
+  /** Postmark webhook: hard bounces, spam complaints and Postmark-link unsubscribes. */
+  function webhook(key, payload = {}) {
+    const want = String(env.POSTMARK_WEBHOOK_KEY || '');
+    if (!want || !same(want, key || '')) return { status: 403 };
+    const t = payload.RecordType;
+    const town = typeof payload.Metadata?.town === 'string' ? payload.Metadata.town : null;
+    let n = 0;
+    if (t === 'Bounce' && ['HardBounce', 'BadEmailAddress', 'ManuallyDeactivated', 'SpamNotification'].includes(payload.Type)) n = end(payload.Email, 'bounced');
+    else if (t === 'SpamComplaint') n = end(payload.Email, 'complained');
+    else if (t === 'SubscriptionChange' && payload.SuppressSending) {
+      n = end(payload.Recipient, payload.SuppressionReason === 'SpamComplaint' ? 'complained' : payload.SuppressionReason === 'HardBounce' ? 'bounced' : 'unsubscribed', payload.SuppressionReason === 'ManualSuppression' ? town : null);
+    }
+    if (n) log.info?.(`newsletter: ${t} turned off ${n} sign-up(s)`);
+    return { status: 200 };
+  }
+
+  const record = (townId, kind, day, subject, sent, failed, error = null) =>
+    raw.prepare('INSERT INTO email_sends (town_id, kind, day, subject, sent, failed, error, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(townId, kind, day, subject, sent, failed, error, clock());
+
+  /** Today's email for a town, or null when there is nothing to say. */
+  function build(town) {
+    const c = digestContent(town, getData(town), clock());
+    return c ? renderDigest(c, { postalAddress: postalAddress() }) : null;
+  }
+
+  /** Send today's email to everyone confirmed for this town. */
+  async function sendDaily(town) {
+    const day = localDate(town.timezone || 'America/Denver', clock());
+    if (!postalAddress()) {
+      record(town.id, 'daily', day, '', 0, 0, 'Not sent: EMAIL_POSTAL_ADDRESS is missing from .env (the law needs a mailing address in every newsletter).');
+      log.warn?.(`newsletter: ${town.id} not sent, EMAIL_POSTAL_ADDRESS is not set`);
+      return { sent: 0, failed: 0, skipped: 'no postal address' };
+    }
+    const subs = raw.prepare("SELECT * FROM email_subs WHERE town_id = ? AND status = 'active' ORDER BY id").all(town.id);
+    if (!subs.length) return { sent: 0, failed: 0, skipped: 'no subscribers' };
+    const mail = build(town);
+    if (!mail) { record(town.id, 'daily', day, '', 0, 0, 'Not sent: nothing to report today.'); return { sent: 0, failed: 0, skipped: 'empty' }; }
+    const messages = subs.map((r) => {
+      const unsub = linkFor(town, '/email/unsubscribe', unsubToken(r));
+      return {
+        to: r.email, subject: mail.subject, html: mail.html.replaceAll(UNSUB, unsub), text: mail.text.replaceAll(UNSUB, unsub),
+        from: `"${siteOf(town).replace(/"/g, '')}" <${sender.from}>`,
+        tag: 'daily', metadata: { town: town.id },
+        headers: { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+      };
+    });
+    const results = await sender.sendBatch(messages);
+    let sent = 0, failed = 0;
+    const errors = new Set();
+    const n = clock();
+    results.forEach((x, i) => {
+      if (x.ok) { sent++; raw.prepare('UPDATE email_subs SET last_sent = ? WHERE id = ?').run(n, subs[i].id); return; }
+      failed++;
+      errors.add(x.error);
+      // 406: Postmark won't send to this address any more (bounced, complained or unsubscribed there).
+      if (x.code === 406) raw.prepare("UPDATE email_subs SET status = 'bounced', ended_at = ? WHERE id = ?").run(n, subs[i].id);
+    });
+    record(town.id, 'daily', day, mail.subject, sent, failed, errors.size ? [...errors].slice(0, 3).join('; ') : null);
+    log.info?.(`newsletter: ${town.id} daily sent to ${sent}${failed ? `, ${failed} failed` : ''}`);
+    return { sent, failed };
+  }
+
+  /** The admin's "Send a test": today's email for a town to one address. */
+  async function sendTest(town, to) {
+    const email = String(to || '').trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) throw new Error("That email address doesn't look right.");
+    const mail = build(town);
+    if (!mail) throw new Error('There is nothing to put in the email yet (no weather, alerts, roads, events or stories).');
+    const unsub = `${townUrl(town).replace(/\/$/, '')}/email/unsubscribe?t=test`;
+    const [r] = await sender.sendBatch([{ to: email, subject: `[Test] ${mail.subject}`, html: mail.html.replaceAll(UNSUB, unsub), text: mail.text.replaceAll(UNSUB, unsub),
+      from: `"${siteOf(town).replace(/"/g, '')}" <${sender.from}>`, tag: 'test', metadata: { town: town.id } }]);
+    record(town.id, 'test', localDate(town.timezone || 'America/Denver', clock()), `[Test] ${mail.subject}`, r.ok ? 1 : 0, r.ok ? 0 : 1, r.ok ? null : r.error);
+    if (!r.ok) throw new Error(r.error);
+    return { subject: mail.subject };
+  }
+
+  /** The preview the admin opens in a new tab (unsubscribe link goes nowhere). */
+  function preview(town) {
+    const mail = build(town);
+    return mail ? { subject: mail.subject, html: mail.html.replaceAll(UNSUB, '#'), text: mail.text.replaceAll(UNSUB, '(link)') } : null;
+  }
+
+  // Every minute: send what's due, and clear out sign-ups nobody confirmed.
+  let busy = false;
+  async function tick() {
+    if (busy) return;
+    busy = true;
+    try {
+      raw.prepare("DELETE FROM email_subs WHERE status = 'pending' AND created_at < ?").run(clock() - PENDING_DAYS * 86400e3);
+      for (const town of getTowns()) {
+        if (!openFor(town)) continue;
+        const s = settingsFor(town.id);
+        const tz = town.timezone || 'America/Denver';
+        if (!isDue({ tz, time: s.time, lastDay: db.getMeta(LAST_KEY(town.id)), now: clock() })) continue;
+        // Marked before sending: after a crash mid-send, missing a day beats sending twice.
+        db.setMeta(LAST_KEY(town.id), localDate(tz, clock()));
+        try { await sendDaily(town); } catch (e) { log.warn?.(`newsletter: ${town.id} send failed: ${e.message}`); record(town.id, 'daily', localDate(tz, clock()), '', 0, 0, e.message); }
+      }
+    } finally { busy = false; }
+  }
+  let timer = null;
+  const start = () => { timer = setInterval(() => tick().catch((e) => log.warn?.(`newsletter tick: ${e.message}`)), 60e3); timer.unref?.(); };
+  const stop = () => clearInterval(timer);
+
+  // ---------- admin ----------
+  function adminState() {
+    const counts = {};
+    for (const r of raw.prepare('SELECT town_id, status, COUNT(*) AS n FROM email_subs GROUP BY town_id, status').all()) {
+      (counts[r.town_id] ||= {})[r.status] = r.n;
+    }
+    const lastSend = {};
+    for (const r of raw.prepare("SELECT town_id, MAX(at) AS at FROM email_sends WHERE kind = 'daily' AND sent > 0 GROUP BY town_id").all()) lastSend[r.town_id] = r.at;
+    return {
+      live: !!sender.live,
+      from: sender.from,
+      replyTo: String(env.EMAIL_REPLY_TO || 'feedback@thetown.buzz'),
+      postalAddress: postalAddress(),
+      webhook: !!String(env.POSTMARK_WEBHOOK_KEY || ''),
+      towns: getTowns().map((t) => {
+        const s = settingsFor(t.id);
+        return { id: t.id, name: t.name, state: t.state || '', status: t.status, url: townUrl(t), tz: t.timezone || 'America/Denver',
+          on: s.on, time: s.time, open: openFor(t), counts: counts[t.id] || {}, lastSent: lastSend[t.id] || null };
+      }),
+      sends: raw.prepare('SELECT * FROM email_sends ORDER BY at DESC LIMIT 30').all()
+        .map((r) => ({ town: r.town_id, kind: r.kind, day: r.day, subject: r.subject, sent: r.sent, failed: r.failed, error: r.error, at: r.at })),
+      subscribers: raw.prepare('SELECT * FROM email_subs ORDER BY created_at DESC LIMIT 1000').all()
+        .map((r) => ({ id: r.id, email: r.email, town: r.town_id, status: r.status, createdAt: r.created_at, confirmedAt: r.confirmed_at, endedAt: r.ended_at, lastSent: r.last_sent })),
+    };
+  }
+  function saveTown(id, { on, time }) {
+    if (!townById(id)) throw new Error('No such town');
+    if (time != null && !validTime(time)) throw new Error('Use a time like 06:30.');
+    const all = settingsAll();
+    all[id] = { ...settingsFor(id), ...(on != null ? { on: !!on } : {}), ...(time != null ? { time } : {}) };
+    db.setMeta(SETTINGS_KEY, JSON.stringify(all));
+  }
+  function remove(id) {
+    return raw.prepare('DELETE FROM email_subs WHERE id = ?').run(Number(id)).changes > 0;
+  }
+
+  return { subscribe, peek, confirm, unsubscribe, webhook, sendDaily, sendTest, preview, tick, start, stop, openFor, adminState, saveTown, remove, settingsFor };
+}
