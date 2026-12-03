@@ -217,7 +217,14 @@ export function importResources(db, seeds, { log = null } = {}) {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
-function card(r, town, sponsored = false) {
+// Heart on a listing (towns.js shows it, saves hearts on the device and puts hearted
+// listings first). Not in the Emergency box, which stays as it is.
+export const HEART_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 20.3s-7.6-4.6-9.2-9.3C1.7 7.7 3.8 4.5 7.1 4.5c2 0 3.5 1.1 4.9 2.9 1.4-1.8 2.9-2.9 4.9-2.9 3.3 0 5.4 3.2 4.3 6.5-1.6 4.7-9.2 9.3-9.2 9.3z"/></svg>';
+const heartButton = (r) => `<button type="button" class="res-heart" data-heart="${esc(r.id)}" aria-pressed="false" aria-label="Save ${esc(r.name)} to favorites" title="Save to favorites" hidden>${HEART_SVG}</button>`;
+
+function card(r, town, sponsored = false, heart = true) {
+  const li = (cls) => `<li class="${cls}"${heart && r.id != null ? ` data-res="${esc(r.id)}"` : ''}>${heart && r.id != null ? `
+          ${heartButton(r)}` : ''}`;
   const tel = (p) => { const h = telHref(p); return h ? `<a class="res-btn res-call" href="${esc(h)}">${esc(p)}</a>` : esc(p); };
   const bits = [];
   if (r.phone) bits.push(tel(r.phone));
@@ -227,7 +234,7 @@ function card(r, town, sponsored = false) {
   if (r.address) bits.push(`<a class="res-btn" href="${esc(mapHref(r.address, town))}" target="_blank" rel="noopener">Map</a>`);
   if (sponsored) {
     const logo = r.sponsorLogo ? `<img class="res-logo" src="${esc(r.sponsorLogo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
-    return `<li class="res res-sponsored">
+    return `${li('res res-sponsored')}
           <p class="res-sponsor-label">Sponsored</p>
           <div class="res-sponsor-head">${logo}<p class="res-name">${esc(r.name)}</p></div>
           ${r.sponsorTagline ? `<p class="res-tagline">${esc(r.sponsorTagline)}</p>` : ''}
@@ -238,7 +245,7 @@ function card(r, town, sponsored = false) {
           <p class="res-actions">${bits.join(' ')}</p>
         </li>`;
   }
-  return `<li class="res">
+  return `${li('res')}
           <p class="res-name">${esc(r.name)}</p>
           ${r.tags ? `<p class="res-tags">${esc(r.tags)}</p>` : ''}
           ${r.note ? `<p class="res-note">${esc(r.note)}</p>` : ''}
@@ -265,7 +272,7 @@ export function renderResources(list, town, now = Date.now(), tab = null) {
     parts.push(`<details class="res-cat res-emergency" id="emergency">
       <summary><h2>Emergency</h2><span class="res-count">${top.length}</span><a class="res-btn res-call res-911" href="tel:911">911</a></summary>
       <ul class="res-list">
-        ${top.map((r) => card(r, town)).join('\n        ')}
+        ${top.map((r) => card(r, town, false, false)).join('\n        ')}
       </ul>
     </details>`);
   }
@@ -303,12 +310,15 @@ export function renderResources(list, town, now = Date.now(), tab = null) {
   // links and the search box stays hidden (towns.js turns both on).
   const subCats = [...(top.length && cats.some((c) => c.id === 'emergency') ? [{ id: 'emergency', label: 'Emergency' }] : []), ...sections];
   const search = T ? T.search : 'Search resources';
-  // Sub-tabs only when there's more than one section to pick from.
-  const subtabs = subCats.length > 1 ? `
-      <nav class="res-subtabs" aria-label="${esc(T ? T.label : 'Resource')} categories">
+  // Category pills only when there's more than one section to pick from. Favorites
+  // (towns.js shows it once this device has hearted something here) is always there.
+  const few = subCats.length < 2;
+  const subtabs = `
+      <nav class="res-subtabs" aria-label="${esc(T ? T.label : 'Resource')} categories"${few ? ' data-few' : ''}>
         <a href="#${tab === 'essentials' || !tab ? 'resources' : tab}" class="res-sub" data-cat="" aria-current="true" hidden>All</a>
-        ${subCats.map((c) => `<a href="#${c.id}" class="res-sub" data-cat="${c.id}">${esc(c.label)}</a>`).join('\n        ')}
-      </nav>` : '';
+        <a href="#favorites" class="res-sub res-fav" data-cat="favorites" hidden>Favorites</a>
+        ${few ? '' : subCats.map((c) => `<a href="#${c.id}" class="res-sub" data-cat="${c.id}">${esc(c.label)}</a>`).join('\n        ')}
+      </nav>`;
   parts.unshift(`<div class="res-tools">
       <input type="search" class="res-search" placeholder="${esc(search)}" aria-label="${esc(search)}" autocomplete="off" hidden>${subtabs}
     </div>

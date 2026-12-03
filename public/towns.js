@@ -28,9 +28,64 @@
   document.addEventListener('DOMContentLoaded', open);
 })();
 
+// Favorite hearts: a heart on each listing saves it on this device (localStorage, so
+// each town site keeps its own), and hearted listings move to the top of their list.
+// Signed-in visitors will later sync these to their account.
+(() => {
+  const KEY = 'buzz-hearts';
+  const read = () => {
+    try {
+      const v = JSON.parse(localStorage.getItem(KEY) || '[]');
+      return Array.isArray(v) ? v.map(String).filter((id) => /^[\w-]{1,40}$/.test(id)) : [];
+    } catch { return []; }
+  };
+  let ids = new Set(read());
+  const set = (id, on) => {
+    ids = new Set(read());
+    if (on) ids.add(String(id)); else ids.delete(String(id));
+    try { localStorage.setItem(KEY, JSON.stringify([...ids])); } catch { /* storage blocked: this visit only */ }
+    window.dispatchEvent(new Event('buzz-hearts'));
+  };
+  window.BUZZ_HEARTS = { list: () => [...ids], has: (id) => ids.has(String(id)), set };
+
+  // Each list remembers its own order, so an un-hearted listing goes back to its place.
+  const lists = [...document.querySelectorAll('.res-list')].filter((ul) => ul.querySelector('li[data-res]'));
+  lists.forEach((ul) => [...ul.children].forEach((li, i) => { li.heartOrder = i; }));
+  function arrange() {
+    for (const ul of lists) {
+      const rows = [...ul.children];
+      const on = (li) => (li.dataset.res && ids.has(li.dataset.res) ? 0 : 1);
+      rows.sort((a, b) => on(a) - on(b) || a.heartOrder - b.heartOrder).forEach((li) => ul.appendChild(li));
+      for (const li of rows) {
+        const btn = li.querySelector('[data-heart]');
+        if (!btn) continue;
+        const hearted = ids.has(btn.dataset.heart);
+        const name = (li.querySelector('.res-name')?.textContent || '').trim();
+        btn.hidden = false;
+        btn.setAttribute('aria-pressed', String(hearted));
+        btn.setAttribute('aria-label', `${hearted ? 'Remove' : 'Save'} ${name} ${hearted ? 'from' : 'to'} favorites`);
+        btn.title = hearted ? 'Remove from favorites' : 'Save to favorites';
+        li.classList.toggle('res-hearted', hearted);
+      }
+    }
+  }
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-heart]');
+    if (!btn) return;
+    e.preventDefault();
+    set(btn.dataset.heart, btn.getAttribute('aria-pressed') !== 'true');
+    btn.focus({ preventScroll: true });
+  });
+  window.addEventListener('buzz-hearts', () => { ids = new Set(read()); arrange(); });
+  // Another tab of the same town changed them.
+  window.addEventListener('storage', (e) => { if (e.key === KEY) window.dispatchEvent(new Event('buzz-hearts')); });
+  arrange();
+})();
+
 // Resources: search box and category sub-tabs (All, Emergency, Medical, ...).
 // A sub-tab shows only that section, opened; search shows only matching entries,
-// with their sections opened. Both work together.
+// with their sections opened. Both work together. Favorites shows only hearted entries,
+// and its pill appears once something on this tab is hearted.
 (() => {
   for (const tools of document.querySelectorAll('.res-tools')) {
     const root = tools.parentElement;
@@ -41,7 +96,19 @@
     let cat = '';
     sections.forEach((d) => { if (d.open) d.setAttribute('data-start-open', ''); });
     input.hidden = false;
-    subs.forEach((a) => { a.hidden = false; });
+    const nav = tools.querySelector('.res-subtabs');
+    const few = nav?.hasAttribute('data-few');
+    const fav = subs.find((a) => a.dataset.cat === 'favorites');
+    const hearted = (li) => !!(li.dataset.res && window.BUZZ_HEARTS?.has(li.dataset.res));
+    const anyHearted = () => sections.some((d) => [...d.querySelectorAll('li[data-res]')].some(hearted));
+    // Show the pills that apply: Favorites only with hearts here; with one section, only All + Favorites.
+    function showPills() {
+      const favs = anyHearted();
+      subs.forEach((a) => { a.hidden = a === fav ? !favs : (few && !favs); });
+      if (nav) nav.hidden = few && !favs;
+      return favs;
+    }
+    showPills();
 
     function apply() {
       const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -51,10 +118,11 @@
         for (const li of d.querySelectorAll('li.res')) {
           const text = li.textContent.toLowerCase().replace(/\s+/g, ' ');
           const ok = words.every((w) => text.includes(w) || text.replace(/\D/g, '').includes(w.replace(/\D/g, '') || '\0'));
-          li.hidden = !ok;
-          if (ok) hits++;
+          const shown = ok && (cat !== 'favorites' || hearted(li));
+          li.hidden = !shown;
+          if (shown) hits++;
         }
-        const show = (!cat || d.id === cat) && hits > 0;
+        const show = (!cat || cat === 'favorites' || d.id === cat) && hits > 0;
         d.hidden = !show;
         if (show && (cat || words.length)) d.open = true;
         any ||= show;
@@ -71,10 +139,14 @@
       e.preventDefault();
       pick(cat === a.dataset.cat ? '' : a.dataset.cat);
     }));
+    // A heart added or removed: update the Favorites pill, and leave Favorites when it's empty.
+    window.addEventListener('buzz-hearts', () => {
+      if (!showPills() && cat === 'favorites') pick(''); else apply();
+    });
     input.addEventListener('input', apply);
     input.addEventListener('keydown', (e) => { if (e.key === 'Escape') { input.value = ''; apply(); } });
     // A shared link to a section (#medical) selects that sub-tab.
-    const fromHash = () => { const id = location.hash.slice(1); if (subs.some((a) => a.dataset.cat === id && id)) pick(id); };
+    const fromHash = () => { const id = location.hash.slice(1); if (subs.some((a) => a.dataset.cat === id && id && !a.hidden)) pick(id); };
     window.addEventListener('hashchange', fromHash);
     fromHash();
   }

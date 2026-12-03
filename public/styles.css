@@ -567,6 +567,20 @@ a.prefs-btn { text-decoration: none; }
 .res-sub[data-cat="emergency"] { color: var(--rust); border-color: var(--rust); }
 .res-sub[data-cat="emergency"][aria-current="true"] { background: var(--rust); color: #f6efe2; }
 .res-empty { margin: 12px 0; }
+.res-subtabs[hidden], .res-sub[hidden] { display: none !important; }
+/* Favorite hearts (towns.js): outline when off, filled red when saved. */
+.res[data-res] { position: relative; }
+.res[data-res] .res-name { padding-right: 40px; }
+.res-sponsored[data-res] .res-sponsor-label { padding-right: 40px; }
+.res-heart { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink-2); cursor: pointer; }
+.res-heart[hidden] { display: none; }
+.res-heart svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.res-heart:hover, .res-heart:focus-visible { background: var(--cream); color: var(--rust); outline: none; }
+.res-heart:focus-visible { box-shadow: 0 0 0 2px var(--amber); }
+.res-heart[aria-pressed="true"] { color: var(--rust); }
+.res-heart[aria-pressed="true"] svg { fill: currentColor; }
+.res-fav { color: var(--rust); border-color: var(--rust); }
+.res-fav[aria-current="true"] { background: var(--rust); border-color: var(--rust); color: #f6efe2; }
 .res-tags { font-size: 13px; font-weight: 600; color: var(--ink-2); }
 /* Local businesses come after the civic list, under their own heading. */
 .res-group { font-family: var(--slab, inherit); font-size: 15px !important; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); margin: 28px 0 4px !important; padding-top: 14px; border-top: 3px double var(--line); }
@@ -598,6 +612,9 @@ a.prefs-btn { text-decoration: none; }
   content: ""; flex: none; width: 1.15em; height: 1.15em; background: currentColor;
   -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat;
 }
+:root { --i-heart: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%23000%22 stroke-width=%222%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M12 20.3s-7.6-4.6-9.2-9.3C1.7 7.7 3.8 4.5 7.1 4.5c2 0 3.5 1.1 4.9 2.9 1.4-1.8 2.9-2.9 4.9-2.9 3.3 0 5.4 3.2 4.3 6.5-1.6 4.7-9.2 9.3-9.2 9.3z%22/%3E%3C/svg%3E"); }
+.res-fav { display: inline-flex; align-items: center; gap: .4em; }
+.res-fav::before { content: ""; flex: none; width: 1.05em; height: 1.05em; background: currentColor; -webkit-mask: var(--i-heart) center / contain no-repeat; mask: var(--i-heart) center / contain no-repeat; }
 .feed-pills { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 8px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .feed-pills::-webkit-scrollbar { display: none; }
 .feed-pill { cursor: pointer; font-family: var(--sans); }

@@ -97,7 +97,7 @@ test('public page: emergency box first, categories collapsible, hidden left out,
   assert.ok(html.indexOf('res-emergency') < html.indexOf('id="medical"'));
   assert.match(html, /<details class="res-cat res-emergency"/);
   assert.match(html, /href="tel:911"/);
-  assert.equal((html.match(/Medical Center/g) || []).length, 2); // emergency box and its own section
+  assert.equal((html.match(/res-name">Medical Center/g) || []).length, 2); // emergency box and its own section
   assert.match(html, /query=500%20W%20Pacific%20Ave%2C%20Telluride%2C%20CO/);
   assert.match(html, /&lt;b&gt;Library/);
   assert.doesNotMatch(html, /Secret/);
@@ -258,7 +258,9 @@ test('home page tabs: Essentials, Food & drink, Shops (shops + services), Lodgin
   assert.equal(/Taco|Ski Shop|Plumber|Inn/.test(ess), false);
   const eat = tab('eat');
   assert.match(eat, /Taco Spot/);
-  assert.equal(/Dispatch|res-emergency|res-subtabs|local-businesses/.test(eat), false, 'one section: no sub-tabs, no emergency box');
+  assert.equal(/Dispatch|res-emergency|local-businesses/.test(eat), false, 'no emergency box');
+  assert.match(eat, /res-subtabs"[^>]*data-few/, 'one section: only All and Favorites');
+  assert.equal(/data-cat="food"/.test(eat), false);
   assert.match(eat, /<details class="res-cat" id="food" open>/);
   const shop = tab('shop');
   assert.match(shop, /Ski Shop[\s\S]*Plumber/);
@@ -308,7 +310,28 @@ test('business tabs group listings by type, with a pill each', async () => {
   // One type only: no pills, the plain category section.
   const one = renderResources(list.slice(0, 1), town, Date.now(), 'eat');
   assert.match(one, /id="food" open/);
-  assert.equal(one.includes('res-subtabs'), false);
+  assert.match(one, /data-few/);
+  assert.equal(one.includes('data-cat="food-'), false);
   // The all-resources page stays by category.
   assert.equal(renderResources(list, town).includes('food-cafes'), false);
+});
+
+test('hearts: a hidden heart on each listing, none in the Emergency box, and a Favorites pill', () => {
+  const town = { id: 'telluride', name: 'Telluride', state: 'CO', timezone: 'America/Denver' };
+  const list = [
+    { id: 1, category: 'emergency', name: 'Dispatch', phone: '911', sort: 1 },
+    { id: 2, category: 'medical', name: 'Clinic', phone: '970-555-0100', emergency: true, sort: 2 },
+    { id: 3, category: 'food', name: 'Taco "Spot"', phone: '970-555-0101', sort: 3 },
+    { id: 4, category: 'food', name: 'Paid Cafe', tags: 'Cafe', sort: 4, sponsored: true, sponsorFrom: '2000-01-01', sponsorUntil: '2999-12-31' },
+  ];
+  const ess = renderResources(list, town, Date.now(), 'essentials');
+  const box = ess.slice(ess.indexOf('id="emergency"'), ess.indexOf('</details>', ess.indexOf('id="emergency"')));
+  assert.equal(box.includes('data-heart'), false, 'no hearts in the Emergency box');
+  assert.match(ess, /<li class="res" data-res="2">\s*<button type="button" class="res-heart" data-heart="2" aria-pressed="false" aria-label="Save Clinic to favorites"[^>]* hidden>/);
+  assert.match(ess, /data-cat="favorites" hidden>Favorites/);
+  const eat = renderResources(list, town, Date.now(), 'eat');
+  assert.match(eat, /<li class="res res-sponsored" data-res="4">/);
+  assert.match(eat, /aria-label="Save Taco &quot;Spot&quot; to favorites"/);
+  // The heart has no text, so search doesn't match "favorites" on every card.
+  assert.equal(/<button[^>]*res-heart[^>]*>[^<]*[a-z]/i.test(eat), false);
 });
