@@ -62,7 +62,7 @@ function setup({ env = { EMAIL_POSTAL_ADDRESS: '1 Main St', POSTMARK_WEBHOOK_KEY
   const db = openDb(':memory:');
   const sender = createLogSender({ log: {} });
   let clock = now;
-  const nl = createNewsletter({ db, sender, env, log: {}, getTowns: () => [town, { ...town, id: 'draftville', status: 'draft' }], now: () => clock, getData: () => data });
+  const nl = createNewsletter({ db, sender, env, log: {}, getTowns: () => [town, { ...town, id: 'draftville', status: 'draft' }], now: () => clock, getData: () => data, allowLogOnly: true });
   return { db, sender, nl, tick: (ms) => { clock += ms; } };
 }
 const tokenFrom = (m, path) => decodeURIComponent(m.text.match(new RegExp(`${path}\\?t=([^\\s<>]+)`))[1]);
@@ -134,6 +134,13 @@ test('Postmark webhook turns off bounces and complaints, and needs the key', asy
   const n = sender.sent.length;
   await nl.subscribe(town, { email: 'a@b.co' });
   assert.equal(sender.sent.length, n);
+});
+
+test('no sign-up box until real sending is set up', () => {
+  const db = openDb(':memory:');
+  const nl = createNewsletter({ db, sender: createLogSender({ log: {} }), env: {}, log: {}, getTowns: () => [town], getData: () => data });
+  assert.equal(nl.openFor(town), false);
+  assert.equal(nl.adminState().towns[0].open, false);
 });
 
 test('unconfirmed sign-ups are cleared after 7 days', async () => {

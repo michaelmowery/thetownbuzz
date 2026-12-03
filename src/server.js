@@ -145,7 +145,7 @@ const sender = !DEMO && process.env.POSTMARK_SERVER_TOKEN
     broadcastStream: process.env.POSTMARK_BROADCAST_STREAM || 'broadcast', transactionalStream: process.env.POSTMARK_TRANSACTIONAL_STREAM || 'outbound', log })
   : createLogSender({ from: EMAIL_FROM, log });
 const newsletter = createNewsletter({
-  db, sender, log, getTowns: () => towns,
+  db, sender, log, getTowns: () => towns, allowLogOnly: DEMO,
   getData: (town) => ({ alerts: db.alerts(town.id), tiles: db.getTiles(town.id), events: db.upcomingEvents(town.id, 30, 2),
     feed: db.feed(town.id, { limit: 40 }), sky: skyFor(town) }),
 });

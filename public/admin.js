@@ -2116,7 +2116,7 @@ async function emailPage(query = '') {
     const time = h('input', { type: 'time', value: t.time, step: 300, 'aria-label': `Send time for ${t.name}`, onchange: (e) => save(t.id, { time: e.target.value }) });
     return h('tr', {},
       h('td', {}, h('strong', {}, townLabel(t)), t.status === 'draft' ? h('span', { class: 'pill draft' }, 'Draft') : null,
-        h('div', { class: 'muted small' }, t.status === 'draft' ? 'Drafts never send or show the sign-up box.' : t.open ? 'Sign-up box is on the site.' : 'Off: no sign-up box, nothing sent.')),
+        h('div', { class: 'muted small' }, t.status === 'draft' ? 'Drafts never send or show the sign-up box.' : t.open ? 'Sign-up box is on the site.' : !t.on ? 'Off: no sign-up box, nothing sent.' : 'Sign-up box appears once Postmark is set up.')),
       h('td', {}, h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: t.on, onchange: (e) => save(t.id, { on: e.target.checked }) }), t.on ? 'On' : 'Off')),
       h('td', {}, time, h('div', { class: 'muted small' }, t.tz.replace('America/', '').replace('_', ' '))),
       h('td', {}, String(c.active || 0), c.pending ? h('div', { class: 'muted small' }, `${c.pending} waiting to confirm`) : null),

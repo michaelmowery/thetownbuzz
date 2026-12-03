@@ -221,7 +221,7 @@ export function confirmMessage(town, link) {
 
 // ---------- subscribers, sending, links ----------
 
-export function createNewsletter({ db, sender, getTowns, env = process.env, log = console, now: clock = () => Date.now(), getData }) {
+export function createNewsletter({ db, sender, getTowns, env = process.env, log = console, now: clock = () => Date.now(), getData, allowLogOnly = false }) {
   const raw = db.raw;
   let secret = db.getMeta(SECRET_KEY);
   if (!secret) { secret = crypto.randomBytes(32).toString('base64url'); db.setMeta(SECRET_KEY, secret); }
@@ -234,8 +234,12 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
   const settingsAll = () => { try { return JSON.parse(db.getMeta(SETTINGS_KEY) || '{}') || {}; } catch { return {}; } };
   const settingsFor = (id) => ({ on: true, time: DEFAULT_TIME, ...(settingsAll()[id] || {}) });
   const townById = (id) => getTowns().find((t) => t.id === id) || null;
-  /** Is sign-up open on this town's site? (Live towns that are switched on.) */
-  const openFor = (town) => !!town && town.status !== 'draft' && settingsFor(town.id).on;
+  /**
+   * Is sign-up open on this town's site? Live towns that are switched on, and only once
+   * real sending works (a confirm email that only goes to the log would strand people).
+   * allowLogOnly: demo mode and tests.
+   */
+  const openFor = (town) => !!town && town.status !== 'draft' && settingsFor(town.id).on && (!!sender.live || allowLogOnly);
 
   const row = (id) => raw.prepare('SELECT * FROM email_subs WHERE id = ?').get(Number(id)) || null;
   const confirmToken = (r) => `${r.id}.${mac('confirm', r.id, r.created_at)}`;
