@@ -6,7 +6,8 @@ import { routeLabel } from '../src/cdot-routes.js';
 import { redact } from '../src/http.js';
 import { kindOf, validateSource } from '../src/adapters.js';
 
-const NOW = Date.UTC(2026, 11, 3, 18);
+// Event times are relative to now: the job itself filters by the real clock.
+const NOW = Math.floor(Date.now() / 3600e3) * 3600e3;
 const s = (ms) => Math.round(ms / 1000);
 const town = {
   id: 'moab', name: 'Moab', state: 'UT', timezone: 'America/Denver', location: { lat: 38.5733, lon: -109.5498 },

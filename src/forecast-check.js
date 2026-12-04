@@ -83,7 +83,7 @@ const stationCache = new Map(); // point -> { id, name, at }
 async function nearestStation(point, get) {
   const hit = stationCache.get(point);
   if (hit && Date.now() - hit.at < 7 * 24 * HOUR) return hit;
-  const data = await get(`${NWS}/points/${point}/stations?limit=1`);
+  const data = await get(`${NWS}/points/${point}/stations`);
   const p = data.features?.[0]?.properties;
   if (!p?.stationIdentifier) throw new Error('No NWS weather station near this point');
   const entry = { id: p.stationIdentifier, name: p.name || p.stationIdentifier, at: Date.now() };

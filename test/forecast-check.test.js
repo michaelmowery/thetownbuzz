@@ -48,7 +48,7 @@ test('save forecast, fill the actual next morning, then summarize', async () => 
   const calls = [];
   const get = async (url) => {
     calls.push(url);
-    if (url.includes('/stations?')) return { features: [{ properties: { stationIdentifier: 'KTEX', name: 'Telluride Regional Airport' } }] };
+    if (/\/points\/[^/]+\/stations$/.test(url)) return { features: [{ properties: { stationIdentifier: 'KTEX', name: 'Telluride Regional Airport' } }] };
     if (url.includes('/observations')) {
       const f = [];
       for (let t = at('2026-12-02', 19); t <= at('2026-12-03', 19); t += 3600e3) f.push({ properties: { timestamp: new Date(t).toISOString(), temperature: { value: -1, qualityControl: 'V' } } });
@@ -62,6 +62,8 @@ test('save forecast, fill the actual next morning, then summarize', async () => 
   assert.equal(await fillActuals(db, [town], { get, log: quiet, now: at('2026-12-04', 8) }), 0);
   assert.equal(calls.length, 0);
   assert.equal(await fillActuals(db, [town], { get, log: quiet, now: at('2026-12-04', 10) }), 1);
+  // NWS rejects unknown query parameters on the stations list (a 400 broke the first live run).
+  assert.ok(calls.some((u) => u.endsWith('/points/37.9375,-107.8123/stations')));
   // A forecast saved later never overwrites a finished day.
   db.saveForecastCheck('tt', '37.9375,-107.8123', { day: '2026-12-03', hi: 99, lo: 99, snowLo: 0, snowHi: 0, short: '' });
   const c = forecastCheck(db, town, at('2026-12-04', 10));
