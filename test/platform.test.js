@@ -657,3 +657,21 @@ test('admin settings: sessions from before this change keep working', async () =
   const legacyKey = crypto.createHash('sha256').update('buzz-admin:correct horse battery').digest();
   assert.equal(cookie.split('.')[1], crypto.createHmac('sha256', legacyKey).update(exp).digest('base64url'));
 });
+
+test('a hand-entered event becomes one events post in the town time zone', async () => {
+  const { handEventTimes } = await import('../src/adapters.js');
+  const r = handEventTimes('America/Denver', { date: 'December 12, 2026', time: '2–6 p.m.' });
+  assert.equal(new Date(r.start).toISOString(), '2026-12-12T21:00:00.000Z');
+  assert.equal(new Date(r.end).toISOString(), '2026-12-13T01:00:00.000Z');
+  assert.equal(handEventTimes('America/Denver', { date: '2026-12-12' }).allDay, true);
+  const town = { id: 'durango', name: 'Durango', timezone: 'America/Denver' };
+  const src = { key: 'event-music-saves-co', adapter: 'event', label: 'Music Saves CO benefit concert',
+    settings: { date: '2026-12-12', time: '2-6 pm', place: 'Ska Brewing, 225 Girard St' } };
+  assert.equal(validateSource(src, town, []), null);
+  assert.match(validateSource({ ...src, settings: { date: 'next week' } }, town, []), /Date/);
+  const out = await testSource(town, src);
+  assert.equal(out.ok, true, out.error);
+  assert.equal(out.items[0].title, 'Music Saves CO benefit concert');
+  assert.equal(out.items[0].category, 'events');
+  assert.equal(out.items[0].sourceLabel, 'Community events');
+});
