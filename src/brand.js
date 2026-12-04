@@ -12,6 +12,8 @@ import { buildInfo } from './version.js';
 import { ADAPTERS } from './adapters.js';
 import { DEFAULT_DISCLAIMER } from './sources/cdot.js';
 import { NM_DISCLAIMER } from './sources/nmroads.js';
+import { UDOT_DISCLAIMER } from './sources/udot.js';
+import { MD_DISCLAIMER } from './sources/mdchart.js';
 import { stateName } from './geocode.js';
 import { formLinks } from './forms.js';
 
@@ -192,8 +194,8 @@ export function tileGaps(town) {
   return [on(town, ROADS) ? '' : 'no-roads', on(town, ['snow-report', 'resort-alerts']) ? '' : 'no-lifts'].filter(Boolean).join(' ');
 }
 // Roads sources (one per state DOT) and the road-data fine print each one shows.
-const ROADS = ['cdot', 'nmroads'];
-const ROADS_FINE = { cdot: DEFAULT_DISCLAIMER, nmroads: NM_DISCLAIMER };
+const ROADS = ['cdot', 'nmroads', 'udot', 'mdchart'];
+const ROADS_FINE = { cdot: DEFAULT_DISCLAIMER, nmroads: NM_DISCLAIMER, udot: UDOT_DISCLAIMER, mdchart: MD_DISCLAIMER };
 function roadsFine(town) {
   const s = (town.sources || []).find((x) => x.enabled !== false && ROADS.includes(x.adapter));
   return s ? s.settings?.disclaimer || ROADS_FINE[s.adapter] : '';

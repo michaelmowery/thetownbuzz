@@ -336,7 +336,7 @@ const feedList = (sources, feedNames) => {
 // A Colorado (CDOT) or New Mexico (NMRoads) town without roads: one click adds them,
 // highways picked from its map point. Other states have no roads feed yet, so their
 // Roads tile is simply left off the site.
-const ROAD_DOTS = { CO: { adapter: 'cdot', name: 'CDOT' }, NM: { adapter: 'nmroads', name: 'NMRoads' }, UT: { adapter: 'udot', name: 'UDOT' } };
+const ROAD_DOTS = { CO: { adapter: 'cdot', name: 'CDOT' }, NM: { adapter: 'nmroads', name: 'NMRoads' }, UT: { adapter: 'udot', name: 'UDOT' }, MD: { adapter: 'mdchart', name: 'CHART' } };
 function roadsCard(t) {
   const dot = ROAD_DOTS[t.state];
   if (!dot) return null;
@@ -1039,7 +1039,7 @@ function routeEditor(fd, initial, t, adapter) {
     }) : [h('li', { class: 'muted' }, 'No highways yet. Add one from the list below.')]));
     renderNear();
   };
-  const add = (r) => { if (!has(r.label)) routes.push({ label: r.label, match: adapter.type === 'nmroads' || adapter.type === 'udot' ? [r.label] : [...r.match] }); render(); };
+  const add = (r) => { if (!has(r.label)) routes.push({ label: r.label, match: ['nmroads', 'udot', 'mdchart'].includes(adapter.type) ? [r.label] : [...r.match] }); render(); };
 
   const hand = h('input', { type: 'text', placeholder: t.state === 'NM' ? 'US 491, US 64, NM 371…' : 'US 550, I-70, CO 145…', 'aria-label': 'Highway to add' });
   const handErr = h('span', { class: 'error small' });
@@ -1074,7 +1074,7 @@ function routeEditor(fd, initial, t, adapter) {
 
   return h('fieldset', { class: 'route-editor' },
     h('legend', {}, 'Highways on the Roads tile'),
-    h('p', { class: 'help' }, `In the order the Roads tile shows them. Press Test below to see what ${({ nmroads: 'NMRoads', udot: 'UDOT' })[adapter.type] || 'CDOT'} reports on them now.`),
+    h('p', { class: 'help' }, `In the order the Roads tile shows them. Press Test below to see what ${({ nmroads: 'NMRoads', udot: 'UDOT', mdchart: 'CHART' })[adapter.type] || 'CDOT'} reports on them now.`),
     list, store,
     adapter.nearbyRoutes ? h('h3', { class: 'route-sub' }, `Highways near ${t.name}`) : null,
     nearBox,

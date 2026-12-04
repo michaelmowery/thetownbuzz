@@ -13,6 +13,7 @@ import { cdotJobs } from './sources/cdot.js';
 import { nearbyCdotRoutes } from './cdot-routes.js';
 import { nmroadsJobs, nearbyNmRoutes } from './sources/nmroads.js';
 import { udotJobs, nearbyUdotRoutes } from './sources/udot.js';
+import { mdchartJobs, nearbyChartRoutes } from './sources/mdchart.js';
 import { liftsJobs } from './sources/lifts.js';
 import { resortAlertsJobs } from './sources/resort-alerts.js';
 import { meanderJobs } from './sources/meander.js';
@@ -31,7 +32,7 @@ export const KIND_LABELS = { news: 'News', town: 'Town and county news', events:
  */
 export function kindOf(s) {
   if (s.adapter === 'rss' || s.adapter === 'meander' || s.adapter === 'webpage') return s.settings?.category || 'news';
-  return { ical: 'events', 'nws-alerts': 'alerts', 'resort-alerts': 'alerts', nps: 'alerts', 'nws-forecast': 'weather', cdot: 'roads', nmroads: 'roads', udot: 'roads', 'snow-report': 'lifts' }[s.adapter] || 'news';
+  return { ical: 'events', 'nws-alerts': 'alerts', 'resort-alerts': 'alerts', nps: 'alerts', 'nws-forecast': 'weather', cdot: 'roads', nmroads: 'roads', udot: 'roads', mdchart: 'roads', 'snow-report': 'lifts' }[s.adapter] || 'news';
 }
 
 const pointOf = (town) => (town.location ? `${(+town.location.lat).toFixed(4)},${(+town.location.lon).toFixed(4)}` : '');
@@ -235,6 +236,31 @@ export const ADAPTERS = {
       const routes = (s.settings.routes || []).map((r) => ({ ...r, match: Array.isArray(r.match) && r.match.length ? r.match : [r.label] }));
       const view = { ...town, cdot: { routes, keyPlaces: s.settings.keyPlaces || [], disclaimer: s.settings.disclaimer } };
       return udotJobs(view, { get: deps.json, ...(deps.udotKey !== undefined ? { apiKey: deps.udotKey } : {}) })[0];
+    },
+  },
+  mdchart: {
+    name: 'CHART roads (Maryland)',
+    description: 'Crashes, disabled vehicles, congestion and active lane closures from MDOT SHA CHART. Fills the Roads tile. No key; one statewide feed serves every Maryland town.',
+    defaultEvery: 5,
+    single: true,
+    tile: 'roads',
+    fields: [
+      { key: 'routes', label: 'Routes', type: 'json', editor: 'routes', required: true,
+        placeholder: '[{ "match": ["I-695"], "label": "I-695", "note": "Beltway" }, { "match": ["*"], "label": "Local roads" }]',
+        help: 'The roads on the Roads tile, in order (I-95, US-40, MD-295). A route with match ["*"] takes every other event in the town\'s box.' },
+    ],
+    keyFor: () => 'mdchart',
+    itemSources: () => ['mdchart-events'],
+    nearbyRoutes: (town, deps) => nearbyChartRoutes(town, deps),
+    validate(settings) {
+      if (!Array.isArray(settings.routes) || !settings.routes.length) return 'Add at least one route.';
+      for (const r of settings.routes) if (!r?.label) return 'Each route needs a "label" like I-695.';
+      return null;
+    },
+    job(town, s, deps) {
+      const routes = (s.settings.routes || []).map((r) => ({ ...r, match: Array.isArray(r.match) && r.match.length ? r.match : [r.label] }));
+      const view = { ...town, cdot: { routes, keyPlaces: [], disclaimer: s.settings.disclaimer } };
+      return mdchartJobs(view, { get: deps.json })[0];
     },
   },
 

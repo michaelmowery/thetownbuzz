@@ -24,6 +24,7 @@ import { planClaudeSources } from './claude-town.js';
 import { suggestCdotSource } from './cdot-routes.js';
 import { suggestNmroadsSource } from './sources/nmroads.js';
 import { suggestUdotSource } from './sources/udot.js';
+import { suggestChartSource } from './sources/mdchart.js';
 import { ALL_TOWNS_KEY, normalizeNotice } from './notice.js';
 import { normalizeResource, planCsvImport, resourcesToCsv, RESOURCE_CATEGORIES, STALE_DAYS, sponsorState, townDay } from './resources.js';
 import { townUrl } from './brand.js';
@@ -156,6 +157,7 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
     CO: { adapter: 'cdot', name: 'CDOT', suggest: deps.suggestCdot || suggestCdotSource },
     NM: { adapter: 'nmroads', name: 'NMRoads', suggest: deps.suggestNmroads || suggestNmroadsSource },
     UT: { adapter: 'udot', name: 'UDOT', suggest: deps.suggestUdot || suggestUdotSource },
+    MD: { adapter: 'mdchart', name: 'CHART', suggest: deps.suggestChart || suggestChartSource },
   })[String(state || '').toUpperCase()] || null;
   // Add the state's roads source with the highways near the town's map point: { routes } or { error }.
   async function addCdotRoads(town) {
