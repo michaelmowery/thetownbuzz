@@ -20,6 +20,7 @@ import { meanderJobs } from './sources/meander.js';
 import { npsJobs, parkCodes } from './sources/nps.js';
 import { webpageJob } from './sources/webpage.js';
 import { parseIcs } from './ical.js';
+import { parseLocalDateTime } from './time.js';
 import { eventEnd } from './relevance.js';
 
 export const CATEGORIES = ['news', 'town', 'events', 'alerts'];
@@ -32,7 +33,7 @@ export const KIND_LABELS = { news: 'News', town: 'Town and county news', events:
  */
 export function kindOf(s) {
   if (s.adapter === 'rss' || s.adapter === 'meander' || s.adapter === 'webpage') return s.settings?.category || 'news';
-  return { ical: 'events', 'nws-alerts': 'alerts', 'resort-alerts': 'alerts', nps: 'alerts', 'nws-forecast': 'weather', cdot: 'roads', nmroads: 'roads', udot: 'roads', mdchart: 'roads', 'snow-report': 'lifts' }[s.adapter] || 'news';
+  return { ical: 'events', event: 'events', 'nws-alerts': 'alerts', 'resort-alerts': 'alerts', nps: 'alerts', 'nws-forecast': 'weather', cdot: 'roads', nmroads: 'roads', udot: 'roads', mdchart: 'roads', 'snow-report': 'lifts' }[s.adapter] || 'news';
 }
 
 const pointOf = (town) => (town.location ? `${(+town.location.lat).toFixed(4)},${(+town.location.lon).toFixed(4)}` : '');
@@ -116,6 +117,43 @@ export const ADAPTERS = {
               expiresAt: eventEnd(e.start, e.end, e.allDay),
             }));
           db.syncItems(town.id, s.key, items);
+        },
+      };
+    },
+  },
+
+  event: {
+    name: 'One event (added by hand)',
+    description: 'A single event typed in by hand, e.g. from a poster or a Facebook post. The source name is the event title. It leaves the feed once it is over; delete it after.',
+    defaultEvery: 60,
+    fields: [
+      { key: 'date', label: 'Date', type: 'text', required: true, placeholder: '2026-12-12', help: '2026-12-12, 12/12/2026 or December 12, 2026.' },
+      { key: 'time', label: 'Time', type: 'text', placeholder: '2-6 pm', help: 'Start, or start and end (2-6 pm, 7:30 PM, 18:00-21:00). Empty = all day.' },
+      { key: 'place', label: 'Place', type: 'text', placeholder: 'Ska Brewing, 225 Girard St' },
+      { key: 'details', label: 'Details', type: 'text', help: 'One or two lines shown under the title.' },
+      { key: 'link', label: 'Link', type: 'url', help: 'Optional: tickets or more info.' },
+      { key: 'postedBy', label: 'Shown as from', type: 'text', placeholder: 'Community events', help: 'Source line on the post. Optional.' },
+    ],
+    keyFor: (s) => `event-${slug(s.label)}`,
+    itemSources: (s) => [s.key],
+    validate: (st) => (handEventTimes('America/Denver', st) ? null : 'Date: use 2026-12-12, 12/12/2026 or December 12, 2026.'),
+    job(town, s) {
+      return {
+        async run(db) {
+          const when = handEventTimes(town.timezone || 'America/Denver', s.settings);
+          if (!when) throw new Error('Could not read the date');
+          const st = s.settings;
+          db.syncItems(town.id, s.key, [{
+            extId: `${s.key}@${when.start}`,
+            sourceLabel: String(st.postedBy || '').trim() || 'Community events',
+            category: 'events',
+            title: s.label,
+            summary: [st.place, st.details].map((x) => String(x || '').trim()).filter(Boolean).join(' · ') || null,
+            link: st.link || null,
+            publishedAt: Math.min(Date.now(), when.start),
+            startsAt: when.start,
+            expiresAt: eventEnd(when.start, when.end, when.allDay),
+          }]);
         },
       };
     },
@@ -345,6 +383,27 @@ export const ADAPTERS = {
     },
   },
 };
+
+/**
+ * Start and end of a hand-entered event in the town's time zone. Time may be a
+ * range ("2-6 pm", "7:30 PM - 9", "18:00-21:00"); a start with no am/pm takes the
+ * end's. Returns { start, end, allDay } or null when the date can't be read.
+ */
+export function handEventTimes(tz, st = {}) {
+  const date = String(st.date || '').trim();
+  const time = String(st.time || '').trim().replace(/\./g, '');
+  if (!parseLocalDateTime(tz, date, '')) return null;
+  if (!/\d/.test(time)) return { start: parseLocalDateTime(tz, date, ''), end: null, allDay: true };
+  const [a, b] = time.split(/\s*(?:[-–—]|\bto\b)\s*/i);
+  const mer = (x) => (String(x || '').match(/([ap])m?\b/i) || [])[1] || '';
+  const hm = (x) => (String(x || '').match(/\d{1,2}(?::\d{2})?/) || [''])[0];
+  const endMer = mer(b);
+  const startText = hm(a) + (mer(a) || endMer ? ` ${mer(a) || endMer}m` : (hm(a).includes(':') ? '' : ':00'));
+  const start = parseLocalDateTime(tz, date, startText);
+  let end = b && hm(b) ? parseLocalDateTime(tz, date, hm(b) + (endMer ? ` ${endMer}m` : (hm(b).includes(':') ? '' : ':00'))) : null;
+  if (end && end <= start) end += 86400e3; // runs past midnight
+  return { start, end, allDay: false };
+}
 
 export function slug(s) {
   return String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
