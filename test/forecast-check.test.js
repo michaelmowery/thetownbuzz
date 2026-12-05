@@ -87,10 +87,16 @@ test('verdicts and the panel, including the empty state', () => {
   assert.match(checkPanel(null), /Starting now/);
   assert.equal(checkLine(null), '');
   const check = { since: '2026-12-03', yesterday: { day: '2026-12-03', forecast: { hi: 50, lo: 20, snow: [0, 0], short: 'Sunny' }, actual: { hi: 40, lo: 21, snow: 0 }, station: 'KTEX' }, recent: [], month: { days: 1, hi: { n: 1, within3: 0, word: 'warm', deg: 10 } } };
-  assert.match(checkLine(check), /Yesterday <b>40°<\/b>, forecast 50°.*10° cooler/);
+  assert.match(checkLine(check), /<b>40°<\/b>, forecast 50°.*10° cooler/);
   const html = checkPanel(check);
-  assert.match(html, /Forecast highs ran 10° too warm, within 3° on 0 of 1 days/);
   assert.match(html, /None, as forecast/);
+  // Before 9 AM yesterday has no result yet: the newest day still shows as a table.
+  const early = { since: '2026-12-03', yesterday: null, recent: [check.yesterday, { ...check.yesterday, day: '2026-12-02' }], month: { days: 2, hi: { n: 2, within3: 0, word: 'warm', deg: 4 }, lo: { n: 2, within3: 0, word: 'cool', deg: 7 } } };
+  const eh = checkPanel(early);
+  assert.match(eh, /wx-check-table/);
+  assert.match(eh, /Recent days/);
+  assert.match(eh, /on average highs 4° too warm, lows 7° too cool/);
+  assert.match(checkLine(early), /<b>40°<\/b>/);
 });
 
 test('local day helpers', () => {

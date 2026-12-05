@@ -1,5 +1,5 @@
 // Telluride.Buzz home screen. Polls /api/home every 60 s while visible.
-import { wxIcon, hourlyChart, dayRows, snowBars, checkLine, checkPanel } from './wx.js?v=40';
+import { wxIcon, hourlyChart, dayRows, snowBars, checkLine, checkPanel } from './wx.js?v=41';
 import { skyTile, skyPanel } from './sky.js?v=39';
 import * as motion from './motion.js?v=1';
 

@@ -1232,3 +1232,9 @@ main.daily form[method=post] .push-btn { padding: 11px 20px; font-size: 15px; }
 .wx-dot-v.miss { background: var(--rust); }
 .wx-check-empty { margin: 0; font-size: 14px; line-height: 1.45; }
 .wx-check-note { margin: 10px 0 0; font-size: 12px; color: var(--ink-2); line-height: 1.4; }
+.wx-check-wait { margin: 6px 0 0; font-size: 12.5px; color: var(--ink-2); }
+.wx-check-days { font-size: 13px; }
+.wx-check-days td b { font: 700 14px var(--slab); }
+.wx-check-days tbody th { width: auto; white-space: nowrap; }
+.wx-check-days .wx-dot-v { display: inline-block; vertical-align: middle; margin: 0 0 0 2px; }
+.wx-check-days td { white-space: nowrap; padding-left: 2px; padding-right: 2px; }
