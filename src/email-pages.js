@@ -4,7 +4,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const siteOf = (town) => town.brand?.siteName || `${town.name} Buzz`;
 
 /** The sign-up form. public/daily.js sends it to /api/email/subscribe. */
-export function signupForm(town, { compact = false } = {}) {
+export function signupForm(town, { compact = false, turnstile = '' } = {}) {
   return `<form class="daily-form${compact ? ' compact' : ''}" novalidate>
   ${compact ? `<p class="daily-title"><strong>Get the Daily Buzz</strong> <span class="muted">· ${esc(town.name)} every morning by email: alerts, weather, roads, snow, events and top stories.</span></p>` : ''}
   <div class="daily-row">
@@ -13,19 +13,20 @@ export function signupForm(town, { compact = false } = {}) {
     <button type="submit" class="push-btn">Sign up</button>
   </div>
   <div class="fb-hp" aria-hidden="true"><label>Leave this empty <input name="website" type="text" tabindex="-1" autocomplete="off"></label></div>
+  ${turnstile ? `<div class="cf-turnstile" data-sitekey="${esc(turnstile)}" data-appearance="interaction-only" data-size="flexible"></div><script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>` : ''}
   <p class="error daily-error" role="alert"></p>
   <p class="daily-done" role="status" hidden><strong>Check your inbox.</strong> We sent a link to confirm. Nothing else comes until you click it.</p>
   <p class="muted daily-note">Free. One email a day, unsubscribe any time. <a href="/privacy">Privacy</a></p>
 </form>`;
 }
 
-export function signupPage(town, open) {
+export function signupPage(town, open, turnstile = '') {
   const site = siteOf(town);
   return {
     title: 'The Daily Buzz',
     body: open
       ? `<p class="lede">${esc(site)} in your inbox every morning: alerts, today's weather, roads, snow, what's on today and the top local stories, each linked to its source.</p>
-${signupForm(town)}`
+${signupForm(town, { turnstile })}`
       : `<p class="lede">The Daily Buzz email isn't open for ${esc(town.name)} yet. Check back soon.</p><p><a href="/">Back to ${esc(site)}</a></p>`,
   };
 }

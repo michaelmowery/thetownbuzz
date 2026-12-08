@@ -23,8 +23,16 @@ import { verifyWebhook } from './resend.js';
 export const DEFAULT_TIME = '06:30';
 export const SEND_WINDOW_MIN = 180;       // send no later than this after the send time
 const PENDING_DAYS = 7;
-const RESEND_CONFIRM_MS = 10 * 60e3;       // one confirm email per address per 10 minutes
-const CONFIRMS_PER_HOUR = 200;             // all addresses together (keeps abuse from burning our sender reputation)
+// Sign-up abuse limits. Bots typing other people's addresses can't subscribe anyone (double
+// opt-in), but every confirm email spends sending quota and sender reputation, so:
+const RESEND_CONFIRM_MS = 10 * 60e3;       // one confirm email per address per 10 minutes...
+const CONFIRMS_PER_ADDRESS = 3;            // ...and at most 3 to an address until it confirms
+const CONFIRMS_PER_HOUR = 15;              // all addresses together
+const CONFIRMS_PER_DAY = 30;               // default; EMAIL_CONFIRM_DAILY_MAX overrides
+const SEND_LIMIT_PER_DAY = 100;            // provider's daily limit (Resend free); EMAIL_DAILY_LIMIT overrides
+const DAILY_HEADROOM = 5;                  // confirms never eat into what tomorrow's dailies need
+const IP_PER_DAY = 10;                     // sign-up tries per IP per day (plus 5 per 10 minutes)
+const CONFIRM_DAY_KEY = 'newsletter_confirms_day'; // meta: { day, n } (UTC day)
 const MIN_FILL_MS = 1500;
 const SETTINGS_KEY = 'newsletter_towns';   // meta: { [townId]: { on, time } }
 const SECRET_KEY = 'newsletter_secret';
@@ -268,7 +276,7 @@ ${li('&#128240;', 'The top local stories, each linked to its source')}
 
 // ---------- subscribers, sending, links ----------
 
-export function createNewsletter({ db, sender, getTowns, env = process.env, log = console, now: clock = () => Date.now(), getData, allowLogOnly = false }) {
+export function createNewsletter({ db, sender, getTowns, env = process.env, log = console, now: clock = () => Date.now(), getData, allowLogOnly = false, fetchImpl = null }) {
   const raw = db.raw;
   let secret = db.getMeta(SECRET_KEY);
   if (!secret) { secret = crypto.randomBytes(32).toString('base64url'); db.setMeta(SECRET_KEY, secret); }
@@ -276,7 +284,29 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
   const same = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
   const postalAddress = () => String(env.EMAIL_POSTAL_ADDRESS || '').trim();
   const limit = createLimiter();
+  const limitDay = createLimiter({ max: IP_PER_DAY, windowMs: 24 * 3600e3 });
   let confirmsThisHour = { at: 0, n: 0 };
+  const num = (v, d) => (Number.isFinite(Number(v)) && String(v).trim() !== '' ? Number(v) : d);
+  /** Confirm emails left today: the daily cap, less what the active subscribers' dailies will need. */
+  function confirmBudget(n = clock()) {
+    const day = new Date(n).toISOString().slice(0, 10);
+    let used = { day, n: 0 };
+    try { const v = JSON.parse(db.getMeta(CONFIRM_DAY_KEY) || 'null'); if (v?.day === day) used = v; } catch { /* reset */ }
+    const active = raw.prepare("SELECT COUNT(*) AS n FROM email_subs WHERE status = 'active'").get().n;
+    const room = num(env.EMAIL_DAILY_LIMIT, SEND_LIMIT_PER_DAY) - active - DAILY_HEADROOM;
+    return { used, left: Math.min(num(env.EMAIL_CONFIRM_DAILY_MAX, CONFIRMS_PER_DAY), room) - used.n };
+  }
+  const turnstileOn = () => !!(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY);
+  /** Cloudflare Turnstile check (only when both keys are set). */
+  async function turnstileOk(token, ip) {
+    if (!turnstileOn()) return true;
+    if (!token) return false;
+    try {
+      const body = new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: String(token).slice(0, 2048), ...(ip ? { remoteip: ip } : {}) });
+      const res = await (fetchImpl || fetch)('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body, signal: AbortSignal.timeout(8000) });
+      return !!(await res.json())?.success;
+    } catch (e) { log.warn?.(`newsletter: turnstile check failed: ${e.message}`); return false; }
+  }
 
   const settingsAll = () => { try { return JSON.parse(db.getMeta(SETTINGS_KEY) || '{}') || {}; } catch { return {}; } };
   const settingsFor = (id) => ({ on: true, time: DEFAULT_TIME, ...(settingsAll()[id] || {}) });
@@ -303,28 +333,38 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
 
   async function sendConfirm(town, r) {
     const n = clock();
+    const b = confirmBudget(n);
+    if (b.left <= 0) { log.warn?.('newsletter: daily confirm-email cap reached'); throw new Error('Too many sign-ups today. Please try again tomorrow.'); }
     if (n - confirmsThisHour.at > 3600e3) confirmsThisHour = { at: n, n: 0 };
-    if (++confirmsThisHour.n > CONFIRMS_PER_HOUR) throw new Error('Too many sign-ups right now. Please try again in an hour.');
+    if (confirmsThisHour.n >= CONFIRMS_PER_HOUR) throw new Error('Too many sign-ups right now. Please try again in an hour.');
+    confirmsThisHour.n++;
+    db.setMeta(CONFIRM_DAY_KEY, JSON.stringify({ day: b.used.day, n: b.used.n + 1 }));
     const m = confirmMessage(town, linkFor(town, '/email/confirm', confirmToken(r)));
     await sender.sendOne({ to: r.email, ...m, tag: 'confirm', metadata: { town: town.id } });
-    raw.prepare('UPDATE email_subs SET confirm_sent = ? WHERE id = ?').run(n, r.id);
+    raw.prepare('UPDATE email_subs SET confirm_sent = ?, confirm_count = confirm_count + 1 WHERE id = ?').run(n, r.id);
   }
 
   /** A sign-up from a town site. Always answers the same way, so it can't be used to look up who subscribes. */
   async function subscribe(town, body, ip = '') {
     if (!openFor(town)) return { ok: false, status: 404, error: "This town's email isn't open for sign-ups yet." };
-    if (!limit(ip, clock())) return { ok: false, status: 429, error: "You've tried a few times already. Please wait a few minutes." };
+    if (!limit(ip, clock()) || !limitDay(ip, clock())) return { ok: false, status: 429, error: "You've tried a few times already. Please wait a while and try again." };
     const c = checkSignup(body, clock());
     if (!c.ok) return c.silent ? { ok: true } : { ok: false, status: 400, error: c.error };
+    if (!(await turnstileOk(body.turnstile, ip))) return { ok: false, status: 400, error: "We couldn't check that you're a person. Please reload the page and try again." };
     const n = clock();
     let r = raw.prepare('SELECT * FROM email_subs WHERE email = ? AND town_id = ?').get(c.email, town.id);
     if (r && (r.status === 'active' || r.status === 'bounced' || r.status === 'complained')) return { ok: true };
     if (r && r.status === 'pending' && r.confirm_sent && n - r.confirm_sent < RESEND_CONFIRM_MS) return { ok: true };
+    if (r && r.status === 'pending' && n - r.created_at >= PENDING_DAYS * 86400e3) { // old link expired: start over
+      raw.prepare('UPDATE email_subs SET created_at = ?, confirm_count = 0 WHERE id = ?').run(n, r.id);
+      r = row(r.id);
+    }
+    if (r && r.status === 'pending' && r.confirm_count >= CONFIRMS_PER_ADDRESS) return { ok: true }; // looks like someone else's address
     if (!r) {
       const id = Number(raw.prepare('INSERT INTO email_subs (email, town_id, status, created_at) VALUES (?, ?, ?, ?)').run(c.email, town.id, 'pending', n).lastInsertRowid);
       r = row(id);
     } else if (r.status === 'unsubscribed') {
-      raw.prepare("UPDATE email_subs SET status = 'pending', created_at = ?, confirmed_at = NULL, ended_at = NULL WHERE id = ?").run(n, r.id);
+      raw.prepare("UPDATE email_subs SET status = 'pending', created_at = ?, confirmed_at = NULL, ended_at = NULL, confirm_count = 0 WHERE id = ?").run(n, r.id);
       r = row(r.id);
     }
     try {
@@ -509,5 +549,6 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
     return raw.prepare('DELETE FROM email_subs WHERE id = ?').run(Number(id)).changes > 0;
   }
 
-  return { subscribe, peek, confirm, unsubscribe, webhook, sendDaily, sendTest, preview, tick, start, stop, openFor, adminState, saveTown, remove, settingsFor };
+  const turnstileSiteKey = () => (turnstileOn() ? String(env.TURNSTILE_SITE_KEY) : '');
+  return { subscribe, peek, confirm, unsubscribe, webhook, sendDaily, sendTest, preview, tick, start, stop, openFor, adminState, saveTown, remove, settingsFor, turnstileSiteKey };
 }

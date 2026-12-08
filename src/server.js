@@ -131,9 +131,12 @@ const admin = createAdmin({
       const last = fs.readdirSync(path.join(DATA_DIR, 'backups')).filter((f) => /^buzz-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort().pop();
       if (last) lastBackup = last.slice(5, 15);
     } catch { /* none yet */ }
+    // Written by the off-site backup on the host (deploy/offsite-backup.sh).
+    let offsite = null;
+    try { offsite = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'offsite-status.json'), 'utf8')); } catch { /* not set up */ }
     return {
       demo: DEMO, analytics: analytics.enabled, push: !!vapid, pushSubscribers: db.countSubscriptions(),
-      lastBackup, visitorAccounts: accounts.count(), accountsOpen: accounts.open(),
+      lastBackup, offsite, visitorAccounts: accounts.count(), accountsOpen: accounts.open(),
       uptimeSec: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1048576), node: process.version, build: buildInfo,
     };
   },
@@ -312,7 +315,7 @@ function pageExtras(file, town, guide) {
     return { resources: renderResources(list, town, now, 'essentials'), eat: renderResources(list, town, now, 'eat'),
       shop: renderResources(list, town, now, 'shop'), stay: renderResources(list, town, now, 'stay'),
       feedSnapshot: feedSnapshot(db.feed(town.id, { limit: 20 }), town),
-      dailySignup: newsletter.openFor(town) ? `<section class="daily-box" aria-label="Daily Buzz email">${signupForm(town, { compact: true })}</section>` : '',
+      dailySignup: newsletter.openFor(town) ? `<section class="daily-box" aria-label="Daily Buzz email">${signupForm(town, { compact: true, turnstile: newsletter.turnstileSiteKey() })}</section>` : '',
       seo: seoHead(town, { path: '/', title: `${site}: ${town.name} News, Weather, Roads & Snow Right Now`,
         description: `The real-time pulse of ${town.name}: what's happening in our town, right now, from sources you can trust.`, jsonLd: homeJsonLd(town) }) };
   }
@@ -578,7 +581,10 @@ function serveHub(req, res) {
 const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' data: https:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+  // Cloudflare Turnstile (sign-up bot check) needs its script and frame, only when it's on.
+  'Content-Security-Policy': process.env.TURNSTILE_SITE_KEY && process.env.TURNSTILE_SECRET_KEY
+    ? "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; img-src 'self' data: https:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+    : "default-src 'self'; img-src 'self' data: https:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
 function send(res, status, body, type = 'text/plain; charset=utf-8', extra = {}) {
@@ -681,7 +687,7 @@ const server = http.createServer((req, res) => {
     // /privacy, /terms, /acceptable-use: the same text on thetown.buzz and every town site.
     const legal = legalFor(url.pathname);
     if (legal) return servePage(req, res, town, legalPage(legal), HUB_HOSTS.has(hostOf(req)));
-    if (!onHubHost && url.pathname === '/daily') return serveEmailPage(req, res, town, { ...signupPage(town, newsletter.openFor(town)), index: newsletter.openFor(town) });
+    if (!onHubHost && url.pathname === '/daily') return serveEmailPage(req, res, town, { ...signupPage(town, newsletter.openFor(town), newsletter.turnstileSiteKey()), index: newsletter.openFor(town) });
     if (!onHubHost && url.pathname === '/email/confirm') return serveEmailPage(req, res, town, confirmAsk(town, newsletter.peek(url.searchParams.get('t'), 'confirm'), url.searchParams.get('t') || ''));
     if (!onHubHost && url.pathname === '/email/unsubscribe') {
       const t = url.searchParams.get('t') || '';

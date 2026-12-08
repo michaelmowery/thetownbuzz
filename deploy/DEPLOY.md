@@ -62,7 +62,15 @@ RESEND_API_KEY=re_...              # Resend > API Keys: Sending access, domain d
 EMAIL_POSTAL_ADDRESS=...           # mailing address printed in every daily email (required to send)
 RESEND_WEBHOOK_SECRET=whsec_...    # Resend > Webhooks > the endpoint below > Signing secret
 # optional: EMAIL_FROM (buzz@daily.thetown.buzz), EMAIL_REPLY_TO (feedback@thetown.buzz)
+# optional: EMAIL_DAILY_LIMIT (100, the Resend plan), EMAIL_CONFIRM_DAILY_MAX (30)
+# optional bot check, only if bots show up: TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY
+#   (Cloudflare > Turnstile, widget mode Invisible/Managed, hostnames telluride.buzz + thetown.buzz)
 ```
+
+Sign-up abuse limits (src/newsletter.js): hidden bot-trap field and a minimum fill time;
+5 tries per IP per 10 minutes and 10 a day; one confirm email per address per 10 minutes and
+3 in all until it confirms; 15 confirm emails an hour and EMAIL_CONFIRM_DAILY_MAX a day, and
+never more than the daily limit minus what the active subscribers' dailies need.
 
 Webhook: in Resend > Webhooks, add `https://telluride.buzz/api/email/resend` with the
 events email.bounced, email.complained and email.suppressed. Per-town on/off, send time,
@@ -70,10 +78,10 @@ preview and test sends: admin > Email. Free plan limit: 100 emails a day, 3,000 
 
 ## Backups
 
-- In-app: nightly SQLite copy in `/opt/telluride-buzz/data/backups/` (7 days). Back up `data/vapid.json` too.
-- Off-box (still to decide): turn on Hetzner Backups for the server (daily, 7 kept,
-  about 20% of the server price), or copy `data/backups/` nightly to Ajax or Palmyra.
-  The database only holds re-fetchable feed data, so losing it costs history, not content.
+- In-app: nightly SQLite copy in `/opt/telluride-buzz/data/backups/` (7 days).
+- Hetzner Backups: whole-server images, 7 daily.
+- Off-site: encrypted restic copy of all databases and `/opt` to a Hetzner Storage Box in
+  Helsinki, nightly. Setup, restore test and restore steps: [BACKUPS.md](BACKUPS.md).
 
 ## Roll back / remove
 

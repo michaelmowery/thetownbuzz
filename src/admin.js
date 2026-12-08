@@ -675,6 +675,16 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
 // server's .env (or a default) and changes there, so the page only reads it. Secrets
 // say only whether they are set.
 const SET = (v) => String(v ?? '').trim() !== '';
+/** One line for the off-site backup status the host script writes (null = not set up). */
+export function offsiteText(st, now = Date.now()) {
+  if (!st || !st.at) return 'Not set up';
+  const when = new Date(st.at);
+  if (Number.isNaN(when.getTime())) return 'Not set up';
+  const day = when.toLocaleString('en-US', { timeZone: 'America/Denver', dateStyle: 'medium', timeStyle: 'short' }) + ' Mountain';
+  if (!st.ok) return `FAILED ${day}`;
+  const stale = now - when.getTime() > 36 * 3600e3;
+  return `${day}${stale ? ' (over a day old, check the server)' : ''}`;
+}
 export function serverSettings(env = {}, info = {}) {
   const shown = (label, name, fallback, note) => {
     const v = String(env[name] ?? '').trim();
@@ -705,6 +715,10 @@ export function serverSettings(env = {}, info = {}) {
       shown('Replies go to', 'EMAIL_REPLY_TO', 'feedback@thetown.buzz'),
       shown('Mailing address', 'EMAIL_POSTAL_ADDRESS', '', 'Printed in every daily email (US law). Daily emails don\u2019t go out without it.'),
       secret('Webhook signing secret', 'RESEND_WEBHOOK_SECRET', 'From Resend > Webhooks (starts with whsec_). Lets Resend tell us about bounces and spam complaints.'),
+      shown('Sending limit per day', 'EMAIL_DAILY_LIMIT', '100', 'Your Resend plan’s daily limit. Confirm emails always leave room for the dailies.'),
+      shown('Confirm emails per day', 'EMAIL_CONFIRM_DAILY_MAX', '30', 'Most sign-up confirm emails sent in one day, so bots can’t use up the sending limit.'),
+      shown('Bot check site key (Cloudflare Turnstile)', 'TURNSTILE_SITE_KEY', '', 'Optional. With the secret key below, sign-ups get an invisible bot check.'),
+      secret('Bot check secret key', 'TURNSTILE_SECRET_KEY', 'Optional. From Cloudflare > Turnstile.'),
     ] },
     { title: 'Visitor sign-in', items: [
       fact('Sign-in', info.accountsOpen ? 'On' : 'Off', info.accountsOpen ? 'Visitors can sign in from Settings (the gear) with a code emailed through Resend.' : 'Turns on once RESEND_API_KEY is set.'),
@@ -719,7 +733,8 @@ export function serverSettings(env = {}, info = {}) {
       fact('Version', info.build?.label || '', info.build?.build ? '' : 'Build number, commit and deploy time appear once the server deploy script writes config/build.json.'),
       ...(info.build?.deployedAt ? [fact('Deployed', new Date(info.build.deployedAt).toLocaleString('en-US', { timeZone: 'America/Denver', dateStyle: 'medium', timeStyle: 'short' }) + ' Mountain')] : []),
       fact('Demo mode', info.demo ? 'On (sample data, no feeds polled)' : 'Off'),
-      fact('Last nightly backup', info.lastBackup || 'None yet', 'Backups stay on this server (7 days kept).'),
+      fact('Last nightly backup', info.lastBackup || 'None yet', 'Copy on this server (7 days kept).'),
+      fact('Last off-site backup', offsiteText(info.offsite), 'Encrypted copy of the whole server\u2019s data in a Hetzner Storage Box (Helsinki). See deploy/BACKUPS.md.'),
       fact('Running for', info.uptimeSec == null ? '' : `${Math.floor(info.uptimeSec / 3600)} h ${Math.floor((info.uptimeSec % 3600) / 60)} min`),
       fact('Memory in use', info.rssMb == null ? '' : `${info.rssMb} MB`),
       fact('Node.js', info.node || ''),

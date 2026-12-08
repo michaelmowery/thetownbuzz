@@ -203,6 +203,7 @@ CREATE TABLE IF NOT EXISTS email_subs (
   confirmed_at  INTEGER,
   ended_at      INTEGER,
   last_sent     INTEGER,
+  confirm_count INTEGER NOT NULL DEFAULT 0,
   UNIQUE (email, town_id)
 );
 CREATE INDEX IF NOT EXISTS email_subs_town ON email_subs (town_id, status);
@@ -279,6 +280,7 @@ function migrate(db) {
   add('items', 'image', 'TEXT');
   add('source_status', 'failing_since', 'INTEGER');
   add('source_status', 'last_items', 'INTEGER');
+  add('email_subs', 'confirm_count', 'INTEGER NOT NULL DEFAULT 0'); // confirm emails sent to this address (abuse cap)
   add('resources', 'tags', 'TEXT');
   // Sponsored listings: dates are yyyy-mm-dd in the town's time zone, both inclusive.
   add('resources', 'sponsor_from', 'TEXT');
