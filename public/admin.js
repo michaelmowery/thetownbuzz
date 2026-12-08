@@ -2035,14 +2035,27 @@ const STATUS_WORD = { active: 'Signed up', invited: 'Setup link sent', 'link-exp
 function setupLinkBox(url, person, emailed = false) {
   const input = h('input', { type: 'text', readonly: true, value: url, class: 'grow', onfocus: (e) => e.target.select() });
   const copied = h('span', { class: 'ok-msg small', role: 'status' });
+  const copyRow = h('div', { class: 'row' }, input, h('button', { type: 'button', class: emailed ? 'secondary' : '', onclick: async () => {
+    try { await navigator.clipboard.writeText(url); copied.textContent = 'Copied.'; } catch { input.select(); copied.textContent = 'Select and copy it.'; }
+  } }, 'Copy link'), copied);
+  if (!emailed) {
+    return h('div', { class: 'card setup-link' },
+      h('h2', {}, `Setup link for ${person.name}`),
+      h('p', { class: 'small' }, "We couldn't email it from here, so send it to them by text or email. It works once and lasts 7 days. It lets them pick a password, then they sign in with their email."),
+      copyRow);
+  }
+  // Emailed: the email is the main thing; the raw link stays one tap away for spam trouble.
+  const sending = h('span', { class: 'muted small', role: 'status' });
   return h('div', { class: 'card setup-link' },
-    h('h2', {}, emailed ? `Setup link emailed to ${person.name}` : `Setup link for ${person.name}`),
-    h('p', { class: 'small' }, emailed
-      ? `We emailed it to ${person.email}. It works once and lasts 7 days. If it doesn't arrive (check spam), copy it below and send it another way.`
-      : "Send this to them by text or email (we couldn't email it from here). It works once and lasts 7 days. It lets them pick a password, then they sign in with their email."),
-    h('div', { class: 'row' }, input, h('button', { type: 'button', onclick: async () => {
-      try { await navigator.clipboard.writeText(url); copied.textContent = 'Copied.'; } catch { input.select(); copied.textContent = 'Select and copy it.'; }
-    } }, 'Copy link'), copied));
+    h('h2', {}, `✓ Setup email sent to ${person.name}`),
+    h('p', { class: 'small' }, `We emailed ${person.email} a link to pick a password. It works once and lasts 7 days.`),
+    h('div', { class: 'row' },
+      h('button', { type: 'button', class: 'secondary small', onclick: async (e) => {
+        e.target.disabled = true; sending.textContent = 'Sending…';
+        try { const r = await api('/people/link', { id: person.id }); peoplePage(setupLinkBox(r.setupUrl, person, r.emailed)); } catch (x) { sending.textContent = x.message; e.target.disabled = false; }
+      } }, 'Send again'), sending),
+    h('details', { class: 'setup-copy' }, h('summary', { class: 'small' }, "Didn't get it? Copy the link instead"),
+      h('p', { class: 'muted small' }, 'Send it by text or another email. Sending again makes a new link, and the old one stops working.'), copyRow));
 }
 
 async function peoplePage(flash = null) {

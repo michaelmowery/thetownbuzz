@@ -270,3 +270,7 @@ input.locked:not(:placeholder-shown) { color: var(--ink) !important; opacity: 1;
 .res-mark.letter { color: #fff; font-weight: 700; line-height: 1; box-shadow: none; }
 .logo-row { display: flex; gap: 14px; align-items: flex-start; }
 .logo-row .row { flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+
+.setup-copy { margin-top: .75rem; }
+.setup-copy > summary { cursor: pointer; color: var(--muted, #5b6770); }
+.setup-copy[open] > summary { margin-bottom: .5rem; }

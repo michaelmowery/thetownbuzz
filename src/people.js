@@ -115,7 +115,7 @@ export function setupMessage(person, url, by = '') {
   const reset = !!person.hasPassword;
   const subject = reset ? 'Reset your Buzz admin password' : `You're ${role} on The Town Buzz`;
   const lead = reset ? 'Here is a link to pick a new password for the Buzz admin.'
-    : `${by && by !== 'Main admin password' ? `${by} added you` : 'You were added'} as ${role} on The Town Buzz admin.`;
+    : `${by && by !== 'Main admin password' ? `${by} added you` : 'You were added'} as ${role} on The Town Buzz.`;
   const after = `It works once and lasts ${SETUP_DAYS} days. Then you sign in at admin.thetown.buzz with ${person.email} and your password.`;
   const text = `Hi ${person.name},\n\n${lead}\n\nPick your password here:\n${url}\n\n${after}\n\nIf you weren't expecting this, you can ignore it.\n`;
   const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f4f1ea;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1d2a33">
