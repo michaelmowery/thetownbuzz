@@ -9,6 +9,7 @@ import { openDb } from './db.js';
 import { ALL_TOWNS_KEY, noticesFor, renderNotices } from './notice.js';
 import { startScheduler } from './scheduler.js';
 import { startImageFiller } from './images.js';
+import { startLogoFiller } from './logos.js';
 import { seedDemo } from './demo.js';
 import { loadVapid, validSubscription, pushNewAlerts } from './push.js';
 import { aliasRedirect, renderTemplate, TEMPLATED, townUrl } from './brand.js';
@@ -95,6 +96,7 @@ const MAX_SUBSCRIPTIONS = 5000;
 
 let scheduler = { reload() {}, runNow: () => false, stop() {} };
 let imageFiller = { stop() {} };
+let logoFiller = { stop() {}, tick() {} };
 if (DEMO) {
   towns.forEach((t) => seedDemo(db, t));
   log.info('DEMO mode: sample data loaded, no feeds polled');
@@ -107,6 +109,8 @@ if (DEMO) {
   };
   scheduler = startScheduler(db, towns, { log, afterRun });
   imageFiller = startImageFiller(db, { log });
+  // Business logos for Food & drink, Shops and Lodging: a few listings a minute.
+  logoFiller = startLogoFiller(db, { log, onChange: () => templateCache.clear() });
   // Forecast vs. actual: look up what really happened, once an hour (cheap when nothing is due).
   const checkActuals = () => fillActuals(db, towns, { log })
     .then((n) => { if (n) { log.info(`forecast check: ${n} day(s) filled in`); homeCache.clear(); } })
@@ -134,7 +138,7 @@ const admin = createAdmin({
   },
   siteSize: () => siteSize({ db, dataDir: DATA_DIR, demo: DEMO, appCode: appCode ??= appCodeSize(ROOT) }),
   runNow: (townId, key) => scheduler.runNow(townId, key),
-  onResources() { templateCache.clear(); },
+  onResources() { templateCache.clear(); logoFiller.tick(); }, // a new or changed website gets its logo looked up now
   onChange() {
     const before = new Set(towns.map((t) => t.id));
     refreshTowns();
@@ -615,6 +619,19 @@ const server = http.createServer((req, res) => {
       const file = path.join(PUBLIC, 'guide.html');
       return serveTemplate(req, res, file, '.html', fs.statSync(file), town, guide);
     }
+    const logoPath = url.pathname.match(/^\/logo\/(\d+)\.(png|jpg|gif|webp|ico|svg|img)$/);
+    if (logoPath) {
+      // A business's logo, kept on our server (logos.js). The ?v= changes with the
+      // picture, so browsers can keep it for a long time.
+      const l = db.getLogo(Number(logoPath[1]));
+      if (!l) return send(res, 404, 'Not found', undefined, { 'Cache-Control': 'public, max-age=600' });
+      return send(res, 200, req.method === 'HEAD' ? undefined : l.data, l.mime, {
+        'Cache-Control': url.searchParams.has('v') ? 'public, max-age=31536000, immutable' : 'public, max-age=3600',
+        'Content-Length': l.data.length,
+        // Pictures fetched from other sites: never let one run anything if opened directly.
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      });
+    }
     switch (url.pathname) {
       case '/robots.txt':
         return send(res, 200, robotsTxt(HUB_HOSTS.has(hostOf(req)) ? 'https://thetown.buzz' : baseUrl(town)), TYPES['.txt'], { 'Cache-Control': 'public, max-age=3600' });
@@ -664,6 +681,7 @@ function shutdown() {
   log.info('shutting down');
   scheduler.stop();
   imageFiller.stop();
+  logoFiller.stop();
   newsletter.stop();
   clearInterval(backupTimer);
   server.close(() => { db.close(); process.exit(0); });

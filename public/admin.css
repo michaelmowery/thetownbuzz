@@ -263,3 +263,10 @@ input.locked:not(:placeholder-shown) { color: var(--ink) !important; opacity: 1;
 .fb-item.done { opacity: .7; }
 .fb-item .pill { margin-left: 0; }
 .fb-msg { white-space: pre-wrap; overflow-wrap: anywhere; margin: .2rem 0; }
+
+/* Business logos (resources) */
+.res-mark { display: inline-grid; place-items: center; vertical-align: middle; margin-right: 8px; overflow: hidden; background: #fff; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); flex: none; }
+.res-mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.res-mark.letter { color: #fff; font-weight: 700; line-height: 1; box-shadow: none; }
+.logo-row { display: flex; gap: 14px; align-items: flex-start; }
+.logo-row .row { flex-wrap: wrap; gap: 8px; margin: 6px 0; }

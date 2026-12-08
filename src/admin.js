@@ -28,6 +28,7 @@ import { suggestChartSource } from './sources/mdchart.js';
 import { ALL_TOWNS_KEY, normalizeNotice } from './notice.js';
 import { normalizeResource, planCsvImport, resourcesToCsv, RESOURCE_CATEGORIES, STALE_DAYS, sponsorState, townDay } from './resources.js';
 import { townUrl } from './brand.js';
+import { findLogo, readUpload, hostOf } from './logos.js';
 
 const COOKIE = 'buzz_admin';
 const SESSION_DAYS = 14;
@@ -47,7 +48,7 @@ const EDITOR_ROUTES = {
   'POST /source/nearby-routes': 'town', 'POST /source/test': 'town', 'POST /source/toggle': 'town', 'POST /source/delete': 'town',
   'POST /source/move': 'town', 'POST /source/run': 'town',
   'POST /resource': 'town', 'POST /resources/import': 'town', 'POST /resource/delete': 'town', 'POST /resource/order': 'town',
-  'POST /resource/checked': 'town',
+  'POST /resource/checked': 'town', 'POST /resource/logo': 'town',
   'GET /feedback': 'any', 'POST /feedback/status': 'any', 'POST /feedback/delete': 'any', // their towns' messages only (checked below)
 };
 export const editorRoutes = () => ({ ...EDITOR_ROUTES });
@@ -631,6 +632,27 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
         db.sortResources(t.id, ids);
         onResources(t.id);
         return ok();
+      }
+      case 'POST /resource/logo': {
+        // A listing's logo: look it up again now, upload one, turn it off (letter only),
+        // or go back to the automatic one.
+        const t = all.find((x) => x.id === body.town);
+        const r = t && db.listResources(t.id).find((x) => x.id === Number(body.id));
+        if (!r) return bad('No such resource', 404);
+        if (body.action === 'refresh' || body.action === 'auto') {
+          if (!r.website) return bad('Add a website first. The logo comes from it.');
+          const found = await (deps.findLogo || findLogo)(r.website, deps.pageFetch || {});
+          db.saveLogo(r.id, { ...found, website: r.website, status: found.ok ? 'ok' : found.status, host: hostOf(r.website) });
+        } else if (body.action === 'upload') {
+          const up = readUpload(body.image);
+          if (up.error) return bad(up.error);
+          db.saveLogo(r.id, { ...up, status: 'manual', website: r.website, host: 'upload', src: 'upload', note: 'Uploaded in the admin.' });
+        } else if (body.action === 'off') {
+          db.saveLogo(r.id, { status: 'off', website: r.website, note: 'Turned off in the admin. Shows the first letter.' });
+        } else return bad('Unknown logo action');
+        log.info?.(`admin: logo ${body.action} for resource ${t.id}/${r.id}`);
+        onResources(t.id);
+        return ok({ resource: db.listResources(t.id).find((x) => x.id === r.id) });
       }
       case 'POST /resource/checked': {
         const t = all.find((x) => x.id === body.town);

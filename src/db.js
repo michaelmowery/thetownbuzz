@@ -3,6 +3,11 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { EVENT_DAYS, EVENT_WEIGHT, PIN_SEVERITY, RANK_SQL, EVENT_WINDOW_SQL } from './relevance.js';
+import crypto from 'node:crypto';
+import { logoExt } from './logos.js';
+import { RESOURCE_CATEGORIES } from './resources.js';
+
+const BUSINESS_CATS = RESOURCE_CATEGORIES.filter((c) => c.group === 'business').map((c) => c.id);
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -101,6 +106,23 @@ CREATE TABLE IF NOT EXISTS resources (
   updated_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS resources_town ON resources (town_id, category, sort);
+
+-- Business logos (see logos.js): one small image per resource, looked up from its
+-- website or uploaded in the admin. status: ok (found), manual (uploaded), off (the
+-- admin turned it off), none / blocked / error (nothing usable; tried again later).
+CREATE TABLE IF NOT EXISTS resource_logos (
+  resource_id INTEGER PRIMARY KEY,
+  website     TEXT,              -- the address it was looked up for; a new address looks again
+  status      TEXT NOT NULL,
+  note        TEXT,
+  mime        TEXT,
+  data        BLOB,
+  hash        TEXT,
+  host        TEXT,
+  width       INTEGER,
+  src         TEXT,
+  checked_at  INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS push_subs (
   endpoint    TEXT PRIMARY KEY,
@@ -225,6 +247,31 @@ function migrate(db) {
 }
 
 function wrap(db) {
+  // The same picture on three or more different websites is a web host's default icon
+  // (Wix, Squarespace, GoDaddy...), not the business's logo: those listings get a letter.
+  const sharedHashes = () => {
+    const rows = db.prepare("SELECT resource_id, hash, host FROM resource_logos WHERE status = 'ok' AND hash IS NOT NULL").all();
+    const hosts = new Map();
+    for (const r of rows) { if (!hosts.has(r.hash)) hosts.set(r.hash, new Set()); hosts.get(r.hash).add(r.host); }
+    return new Set(rows.filter((r) => hosts.get(r.hash).size >= 3).map((r) => r.resource_id));
+  };
+  /** id -> { logo, logoStatus, logoNote, logoChecked } for listResources. */
+  const logoInfo = () => {
+    const shared = sharedHashes();
+    const rows = new Map(db.prepare('SELECT resource_id, status, note, mime, checked_at, data IS NOT NULL AS has FROM resource_logos').all().map((r) => [r.resource_id, r]));
+    return (id) => {
+      const l = rows.get(id);
+      if (!l) return { logo: '', logoStatus: '', logoNote: '', logoChecked: null };
+      const isShared = l.status === 'ok' && shared.has(id);
+      const show = l.has && (l.status === 'manual' || (l.status === 'ok' && !isShared));
+      return {
+        logo: show ? `/logo/${id}.${logoExt(l.mime)}?v=${l.checked_at.toString(36)}` : '',
+        logoStatus: isShared ? 'shared' : l.status,
+        logoNote: isShared ? "The site's icon is a web host's default, not their own logo." : l.note || '',
+        logoChecked: l.checked_at,
+      };
+    };
+  };
   const upsertItem = db.prepare(`
     INSERT INTO items (town_id, source, source_label, ext_id, category, title, summary, link,
                        severity, published_at, starts_at, expires_at, image, updated_at, active)
@@ -355,7 +402,9 @@ function wrap(db) {
       const rows = townId
         ? db.prepare('SELECT * FROM resources WHERE town_id = ? ORDER BY sort, id').all(townId)
         : db.prepare('SELECT * FROM resources ORDER BY town_id, sort, id').all();
+      const logos = logoInfo();
       return rows.map((r) => ({
+        ...logos(r.id),
         id: r.id, townId: r.town_id, category: r.category, name: r.name, phone: r.phone || '', phone2: r.phone2 || '',
         website: r.website || '', address: r.address || '', hours: r.hours || '', note: r.note || '', tags: r.tags || '',
         sponsored: !!r.sponsor_until, sponsorFrom: r.sponsor_from || '', sponsorUntil: r.sponsor_until || '',
@@ -386,8 +435,47 @@ function wrap(db) {
     },
 
     deleteResource(townId, id) {
-      return db.prepare('DELETE FROM resources WHERE id = ? AND town_id = ?').run(id, townId).changes > 0;
+      const gone = db.prepare('DELETE FROM resources WHERE id = ? AND town_id = ?').run(id, townId).changes > 0;
+      if (gone) db.prepare('DELETE FROM resource_logos WHERE resource_id = ?').run(id);
+      return gone;
     },
+
+    // ---------- resource logos (logos.js) ----------
+    /**
+     * Business listings with a website whose logo needs looking up: never looked up,
+     * website changed, nothing found 30+ days ago, or found 90+ days ago (sites change
+     * their logo). Uploaded and turned-off logos are left alone.
+     */
+    resourcesNeedingLogo(max = 3, now = Date.now()) {
+      return db.prepare(`SELECT r.id, r.town_id, r.website FROM resources r LEFT JOIN resource_logos l ON l.resource_id = r.id
+        WHERE r.website IS NOT NULL AND r.website != '' AND r.category IN (${BUSINESS_CATS.map(() => '?').join(', ')})
+          AND (l.resource_id IS NULL
+            OR (l.status NOT IN ('manual', 'off') AND (l.website IS NOT r.website
+              OR (l.status = 'ok' AND l.checked_at < ?) OR (l.status != 'ok' AND l.checked_at < ?))))
+        ORDER BY l.checked_at IS NOT NULL, l.checked_at, r.id LIMIT ?`)
+        .all(...BUSINESS_CATS, now - 90 * 86400e3, now - 30 * 86400e3, max)
+        .map((r) => ({ id: r.id, townId: r.town_id, website: r.website }));
+    },
+    /** Save a lookup or upload: { status, note, mime, data, website, host, w, src }. */
+    saveLogo(id, l) {
+      const has = !!l.data;
+      db.prepare(`INSERT INTO resource_logos (resource_id, website, status, note, mime, data, hash, host, width, src, checked_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (resource_id) DO UPDATE SET website = excluded.website, status = excluded.status, note = excluded.note,
+          mime = excluded.mime, data = excluded.data, hash = excluded.hash, host = excluded.host, width = excluded.width,
+          src = excluded.src, checked_at = excluded.checked_at`)
+        .run(id, l.website ?? null, l.status, l.note ?? null, has ? l.mime : null, has ? l.data : null,
+          has ? crypto.createHash('sha256').update(l.data).digest('hex').slice(0, 32) : null, l.host ?? null, has ? l.w ?? null : null, l.src ?? null, Date.now());
+    },
+    /** The image for /logo/<id>: { mime, data }, or null when there is none to show. */
+    getLogo(id) {
+      const r = db.prepare("SELECT mime, data, status FROM resource_logos WHERE resource_id = ? AND status IN ('ok', 'manual') AND data IS NOT NULL").get(id);
+      return r && !(r.status === 'ok' && sharedHashes().has(id)) ? { mime: r.mime, data: Buffer.from(r.data) } : null;
+    },
+    /** Forget a listing's logo (Refresh: looked up again on the next pass). */
+    clearLogo(id) { db.prepare('DELETE FROM resource_logos WHERE resource_id = ?').run(id); },
+    /** Drop logos of listings that no longer exist (a deleted town, say). */
+    pruneLogos() { db.prepare('DELETE FROM resource_logos WHERE resource_id NOT IN (SELECT id FROM resources)').run(); },
 
     /** Set many sort values at once (reorder). */
     sortResources(townId, ids) {

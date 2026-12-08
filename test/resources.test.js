@@ -218,7 +218,7 @@ test('sponsored listings: business only, first in category, labelled, end on the
   const food = during.slice(during.indexOf('id="food"'));
   assert.ok(food.indexOf('Sponsor Bistro') < food.indexOf('Plain Cafe'), 'sponsor first');
   assert.match(food, /res-sponsored[\s\S]*Sponsored[\s\S]*Happy hour 3 to 5/);
-  assert.match(food, /<img class="res-logo" src="https:\/\/bistro.example\/logo.png"/);
+  assert.match(food, /<span class="res-mark"><img src="https:\/\/bistro.example\/logo.png"/);
   const emergency = during.slice(0, during.indexOf('</details>'));
   assert.equal(emergency.includes('Sponsored'), false);
 
