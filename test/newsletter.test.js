@@ -2,9 +2,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { checkSignup, createNewsletter, digestContent, isDue, renderDigest } from '../src/newsletter.js';
-import { createLogSender, createPostmark, toPostmark } from '../src/postmark.js';
+import crypto from 'node:crypto';
+import { createLogSender, createResend, toResend, verifyWebhook } from '../src/resend.js';
 import { legalFor } from '../src/legal.js';
 
+const SECRET = `whsec_${Buffer.from('test-secret-key-0123456789').toString('base64')}`;
+const signed = (payload, { secret = SECRET, at = T0, id = 'msg_1' } = {}) => {
+  const body = JSON.stringify(payload);
+  const ts = String(Math.floor(at / 1000));
+  const sig = crypto.createHmac('sha256', Buffer.from(secret.slice(6), 'base64')).update(`${id}.${ts}.${body}`).digest('base64');
+  return [{ 'svix-id': id, 'svix-timestamp': ts, 'svix-signature': `v1,${sig}` }, body];
+};
 const T0 = Date.parse('2026-12-03T13:40:00Z'); // 6:40 AM in Denver
 const town = { id: 'telluride', name: 'Telluride', state: 'CO', status: 'live', timezone: 'America/Denver', hostnames: ['telluride.thetown.buzz'], brand: {} };
 const data = {
@@ -58,7 +66,7 @@ test('the email: alerts, weather, roads, snow, today only, recent stories, escap
   assert.equal(digestContent(town, {}, T0), null);
 });
 
-function setup({ env = { EMAIL_POSTAL_ADDRESS: '1 Main St', POSTMARK_WEBHOOK_KEY: 'k'.repeat(24) }, now = T0 } = {}) {
+function setup({ env = { EMAIL_POSTAL_ADDRESS: '1 Main St', RESEND_WEBHOOK_SECRET: SECRET }, now = T0 } = {}) {
   const db = openDb(':memory:');
   const sender = createLogSender({ log: {} });
   let clock = now;
@@ -84,7 +92,7 @@ test('double opt-in, then the daily send, then one-click unsubscribe', async () 
   // Daily: unsubscribe link and headers per person.
   await nl.tick();
   const daily = sender.sent.at(-1);
-  assert.equal(daily.kind, 'broadcast');
+  assert.equal(daily.kind, 'batch');
   assert.equal(daily.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
   const unsub = tokenFrom(daily, '/email/unsubscribe');
   assert.ok(daily.headers['List-Unsubscribe'].includes(encodeURIComponent(unsub)));
@@ -121,19 +129,37 @@ test('no mailing address, no daily send', async () => {
   assert.match(nl.adminState().sends[0].error, /EMAIL_POSTAL_ADDRESS/);
 });
 
-test('Postmark webhook turns off bounces and complaints, and needs the key', async () => {
+test('Resend webhook turns off bounces and complaints, and needs a good signature', async () => {
   const { nl, sender } = setup();
   await nl.subscribe(town, { email: 'a@b.co' });
   nl.confirm(tokenFrom(sender.sent[0], '/email/confirm'));
-  assert.equal(nl.webhook('wrong', { RecordType: 'SpamComplaint', Email: 'a@b.co' }).status, 403);
-  assert.equal(nl.webhook('k'.repeat(24), { RecordType: 'Bounce', Type: 'SoftBounce', Email: 'a@b.co' }).status, 200);
+  const complaint = { type: 'email.complained', data: { to: ['A@B.CO'] } };
+  const [h, body] = signed(complaint);
+  assert.equal(nl.webhook({ ...h, 'svix-signature': 'v1,AAAA' }, body).status, 401);
+  assert.equal(nl.webhook(h, body.replace('complained', 'delivered')).status, 401); // body changed
+  assert.equal(nl.webhook(...signed(complaint, { at: T0 - 10 * 60e3 })).status, 401); // too old
+  assert.equal(nl.webhook(...signed({ type: 'email.bounced', data: { to: ['a@b.co'], bounce: { type: 'Temporary' } } })).status, 200);
   assert.equal(nl.adminState().subscribers[0].status, 'active');
-  nl.webhook('k'.repeat(24), { RecordType: 'SpamComplaint', Email: 'A@B.CO' });
+  assert.equal(nl.webhook(h, body).status, 200);
   assert.equal(nl.adminState().subscribers[0].status, 'complained');
   // A complainer signing up again is quietly ignored.
   const n = sender.sent.length;
   await nl.subscribe(town, { email: 'a@b.co' });
   assert.equal(sender.sent.length, n);
+});
+
+test('a permanent bounce ends the sign-up', async () => {
+  const { nl, sender } = setup();
+  await nl.subscribe(town, { email: 'c@d.co' });
+  nl.confirm(tokenFrom(sender.sent[0], '/email/confirm'));
+  nl.webhook(...signed({ type: 'email.bounced', data: { to: ['c@d.co'], bounce: { type: 'Permanent', subType: 'General' } } }));
+  assert.equal(nl.adminState().subscribers[0].status, 'bounced');
+});
+
+test('webhook signature: several signatures, whsec_ secret', () => {
+  const [h, body] = signed({ a: 1 });
+  assert.equal(verifyWebhook(SECRET, { ...h, 'svix-signature': `v1,bm9wZQ== ${h['svix-signature']}` }, body, T0), true);
+  assert.equal(verifyWebhook('', h, body, T0), false);
 });
 
 test('no sign-up box until real sending is set up', () => {
@@ -151,25 +177,32 @@ test('unconfirmed sign-ups are cleared after 7 days', async () => {
   assert.equal(nl.adminState().subscribers.length, 0);
 });
 
-test('Postmark: message shape and batch results', async () => {
-  const m = toPostmark({ to: 'a@b.co', subject: 's', html: 'h', text: 't', headers: { 'List-Unsubscribe': '<x>' }, metadata: { town: 't' } }, { from: 'd@x.co', replyTo: 'r@x.co', stream: 'broadcast' });
-  assert.deepEqual(m.Headers, [{ Name: 'List-Unsubscribe', Value: '<x>' }]);
-  assert.equal(m.MessageStream, 'broadcast');
-  assert.equal(m.TrackOpens, false);
+test('Resend: message shape, batches of 100 and failures', async () => {
+  const m = toResend({ to: 'a@b.co', subject: 's', html: 'h', text: 't', tag: 'daily', headers: { 'List-Unsubscribe': '<x>' }, metadata: { town: 'fort collins' } }, { from: 'd@x.co', replyTo: 'r@x.co' });
+  assert.deepEqual(m.to, ['a@b.co']);
+  assert.equal(m.reply_to, 'r@x.co');
+  assert.deepEqual(m.headers, { 'List-Unsubscribe': '<x>' });
+  assert.deepEqual(m.tags, [{ name: 'kind', value: 'daily' }, { name: 'town', value: 'fort_collins' }]);
   const calls = [];
-  const pm = createPostmark({ token: 'tok', from: 'd@x.co', log: {}, fetchImpl: async (url, opts) => {
-    calls.push({ url, opts });
-    return { ok: true, json: async () => [{ ErrorCode: 0 }, { ErrorCode: 406, Message: 'Inactive' }] };
+  const rs = createResend({ apiKey: 're_test', from: 'd@x.co', log: {}, wait: async () => {}, fetchImpl: async (url, opts) => {
+    calls.push({ url, opts, body: JSON.parse(opts.body) });
+    if (calls.length === 2) return { ok: false, status: 422, json: async () => ({ message: 'Invalid `to` field' }) };
+    return { ok: true, json: async () => ({ data: [] }) };
   } });
-  const r = await pm.sendBatch([{ to: 'a@b.co' }, { to: 'c@d.co' }]);
-  assert.deepEqual(r, [{ ok: true }, { ok: false, code: 406, error: 'Inactive' }]);
-  assert.equal(calls[0].url, 'https://api.postmarkapp.com/email/batch');
-  assert.equal(calls[0].opts.headers['X-Postmark-Server-Token'], 'tok');
+  const msgs = Array.from({ length: 150 }, (_, i) => ({ to: `p${i}@x.co`, subject: 's', html: 'h', text: 't' }));
+  const r = await rs.sendBatch(msgs, { key: 'daily:t:2026-12-08' });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, 'https://api.resend.com/emails/batch');
+  assert.equal(calls[0].body.length, 100);
+  assert.equal(calls[0].opts.headers.Authorization, 'Bearer re_test');
+  assert.equal(calls[1].opts.headers['Idempotency-Key'], 'daily:t:2026-12-08:100');
+  assert.equal(r.filter((x) => x.ok).length, 100);
+  assert.match(r[149].error, /422/);
 });
 
 test('privacy policy covers the email before it ships', () => {
   const p = legalFor('/privacy').body;
   assert.match(p, /Daily Buzz/);
-  assert.match(p, /Postmark/);
+  assert.match(p, /Resend/);
   assert.doesNotMatch(p, /If we add email sign-up/);
 });

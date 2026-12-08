@@ -27,7 +27,7 @@ import { createAnalytics } from './analytics.js';
 import { skyFor } from './sky.js';
 import { compareData } from './compare.js';
 import { createNewsletter } from './newsletter.js';
-import { createPostmark, createLogSender } from './postmark.js';
+import { createResend, createLogSender } from './resend.js';
 import { confirmAsk, confirmDone, signupForm, signupPage, unsubAsk, unsubDone } from './email-pages.js';
 import { fillActuals, forecastCheck } from './forecast-check.js';
 
@@ -149,11 +149,11 @@ const admin = createAdmin({
 });
 
 // ---------- the Daily Buzz email ----------
-// POSTMARK_SERVER_TOKEN turns real sending on; without it emails only go to the log.
-const EMAIL_FROM = process.env.EMAIL_FROM || 'daily@thetown.buzz';
-const sender = !DEMO && process.env.POSTMARK_SERVER_TOKEN
-  ? createPostmark({ token: process.env.POSTMARK_SERVER_TOKEN, from: EMAIL_FROM, replyTo: process.env.EMAIL_REPLY_TO || 'feedback@thetown.buzz',
-    broadcastStream: process.env.POSTMARK_BROADCAST_STREAM || 'broadcast', transactionalStream: process.env.POSTMARK_TRANSACTIONAL_STREAM || 'outbound', log })
+// RESEND_API_KEY turns real sending on; without it emails only go to the log.
+// The From address must be on a domain verified in Resend (daily.thetown.buzz).
+const EMAIL_FROM = process.env.EMAIL_FROM || 'buzz@daily.thetown.buzz';
+const sender = !DEMO && process.env.RESEND_API_KEY
+  ? createResend({ apiKey: process.env.RESEND_API_KEY, from: EMAIL_FROM, replyTo: process.env.EMAIL_REPLY_TO || 'feedback@thetown.buzz', log })
   : createLogSender({ from: EMAIL_FROM, log });
 const newsletter = createNewsletter({
   db, sender, log, getTowns: () => towns, allowLogOnly: DEMO,
@@ -400,11 +400,10 @@ async function handleEmail(req, res, url, town) {
     const r = await newsletter.subscribe(town, body, ip);
     return r.ok ? reply({ ok: true }) : reply({ ok: false, error: r.error }, r.status || 400);
   }
-  if (url.pathname === '/api/email/postmark') {
-    let body = {};
-    try { body = await readJson(req, 64 * 1024); } catch { /* answered below */ }
-    const r = newsletter.webhook(url.searchParams.get('key'), body);
-    return send(res, r.status, r.status === 200 ? 'ok' : 'forbidden');
+  if (url.pathname === '/api/email/resend') {
+    const rawBody = await readForm(req, 256 * 1024);
+    const r = newsletter.webhook(req.headers, rawBody);
+    return send(res, r.status, r.status === 200 ? 'ok' : 'refused', undefined, { 'Cache-Control': 'no-store' });
   }
   const token = url.searchParams.get('t') || '';
   if (url.pathname === '/email/confirm') return serveEmailPage(req, res, town, confirmDone(town, newsletter.confirm(token)));

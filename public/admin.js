@@ -2157,7 +2157,7 @@ async function feedbackPage(query = '') {
 
 // ---------- the Daily Buzz email ----------
 // Per town: on/off, send time, subscriber counts, preview and a test send. Then the send
-// log and the list of sign-ups. Sending itself is set up in the server's .env (Postmark).
+// log and the list of sign-ups. Sending itself is set up in the server's .env (Resend).
 const SUB_STATUS = { active: 'Subscribed', pending: 'Waiting to confirm', unsubscribed: 'Unsubscribed', bounced: 'Bounced', complained: 'Marked as spam' };
 async function emailPage(query = '') {
   const d = await api('/email');
@@ -2170,11 +2170,11 @@ async function emailPage(query = '') {
   const testTo = h('input', { type: 'email', value: d.me || '', placeholder: 'you@example.com', 'aria-label': 'Send tests to' });
   const status = h('div', { class: 'card' },
     h('h2', {}, 'Sending'),
-    h('p', {}, d.live ? h('span', { class: 'pill on' }, 'Postmark on') : h('span', { class: 'pill off' }, 'Not sending yet'), ' ',
-      d.live ? `Emails go out from ${d.from}, replies to ${d.replyTo}.` : 'POSTMARK_SERVER_TOKEN is not in the server’s .env, so emails only go to the server log. Sign-up still works for testing.'),
+    h('p', {}, d.live ? h('span', { class: 'pill on' }, 'Resend on') : h('span', { class: 'pill off' }, 'Not sending yet'), ' ',
+      d.live ? `Emails go out from ${d.from}, replies to ${d.replyTo}.` : 'RESEND_API_KEY is not in the server’s .env, so emails only go to the server log and the sign-up box stays hidden.'),
     d.postalAddress ? h('p', { class: 'muted small' }, `Mailing address in every email: ${d.postalAddress}`)
       : h('p', { class: 'error' }, 'EMAIL_POSTAL_ADDRESS is missing from .env. Daily emails will not go out without it (US law requires a mailing address in every newsletter). Tests still work.'),
-    d.webhook ? null : h('p', { class: 'muted small' }, 'POSTMARK_WEBHOOK_KEY is not set, so bounces and spam complaints are only handled by Postmark itself (it stops sending to them) and this list won’t show them.'),
+    d.webhook ? null : h('p', { class: 'muted small' }, 'RESEND_WEBHOOK_SECRET is not set, so bounces and spam complaints are only handled by Resend itself (it stops delivering to them) and this list won’t show them.'),
     h('label', { class: 'row' }, 'Send tests to ', testTo));
 
   const townRow = (t) => {
@@ -2182,7 +2182,7 @@ async function emailPage(query = '') {
     const time = h('input', { type: 'time', value: t.time, step: 300, 'aria-label': `Send time for ${t.name}`, onchange: (e) => save(t.id, { time: e.target.value }) });
     return h('tr', {},
       h('td', {}, h('strong', {}, townLabel(t)), t.status === 'draft' ? h('span', { class: 'pill draft' }, 'Draft') : null,
-        h('div', { class: 'muted small' }, t.status === 'draft' ? 'Drafts never send or show the sign-up box.' : t.open ? 'Sign-up box is on the site.' : !t.on ? 'Off: no sign-up box, nothing sent.' : 'Sign-up box appears once Postmark is set up.')),
+        h('div', { class: 'muted small' }, t.status === 'draft' ? 'Drafts never send or show the sign-up box.' : t.open ? 'Sign-up box is on the site.' : !t.on ? 'Off: no sign-up box, nothing sent.' : 'Sign-up box appears once Resend is set up.')),
       h('td', {}, h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: t.on, onchange: (e) => save(t.id, { on: e.target.checked }) }), t.on ? 'On' : 'Off')),
       h('td', {}, time, h('div', { class: 'muted small' }, t.tz.replace('America/', '').replace('_', ' '))),
       h('td', {}, String(c.active || 0), c.pending ? h('div', { class: 'muted small' }, `${c.pending} waiting to confirm`) : null),
@@ -2196,7 +2196,7 @@ async function emailPage(query = '') {
             const r = await api('/email/test', { town: t.id, to: testTo.value.trim() });
             const to = testTo.value.trim();
             await refresh();
-            alertBox(r.live ? `Sent "${r.subject}" to ${to}.` : `Built "${r.subject}". Postmark isn't set up yet, so it only went to the server log.`);
+            alertBox(r.live ? `Sent "${r.subject}" to ${to}.` : `Built "${r.subject}". Resend isn't set up yet, so it only went to the server log.`);
           } catch (x) { alertBox(x.message); b.disabled = false; b.textContent = 'Send test'; }
         } }, 'Send test'))));
   };

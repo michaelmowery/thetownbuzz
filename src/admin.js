@@ -699,14 +699,12 @@ export function serverSettings(env = {}, info = {}) {
       shown('Umami address (inside the server)', 'UMAMI_URL', 'http://umami:3000'),
       shown('Umami dashboard', 'UMAMI_DASHBOARD_URL', 'https://analytics.meander.me', 'Where the Analytics link at the top goes.'),
     ] },
-    { title: 'Daily Buzz email (Postmark)', items: [
-      secret('Postmark server token', 'POSTMARK_SERVER_TOKEN', 'Turns sending on. From Postmark: your server > API Tokens. Without it emails only go to the log.'),
-      shown('From address', 'EMAIL_FROM', 'daily@thetown.buzz', 'Must be on a domain verified in Postmark. Each town\u2019s name is shown as the sender.'),
+    { title: 'Daily Buzz email (Resend)', items: [
+      secret('Resend API key', 'RESEND_API_KEY', 'Turns sending on. Resend > API Keys: Sending access, limited to daily.thetown.buzz. Without it emails only go to the log.'),
+      shown('From address', 'EMAIL_FROM', 'buzz@daily.thetown.buzz', 'Must be on a domain verified in Resend. Each town\u2019s name is shown as the sender.'),
       shown('Replies go to', 'EMAIL_REPLY_TO', 'feedback@thetown.buzz'),
       shown('Mailing address', 'EMAIL_POSTAL_ADDRESS', '', 'Printed in every daily email (US law). Daily emails don\u2019t go out without it.'),
-      secret('Webhook key', 'POSTMARK_WEBHOOK_KEY', 'Lets Postmark tell us about bounces, spam complaints and unsubscribes.'),
-      ...optional('Broadcast stream', 'POSTMARK_BROADCAST_STREAM'),
-      ...optional('Transactional stream', 'POSTMARK_TRANSACTIONAL_STREAM'),
+      secret('Webhook signing secret', 'RESEND_WEBHOOK_SECRET', 'From Resend > Webhooks (starts with whsec_). Lets Resend tell us about bounces and spam complaints.'),
     ] },
     { title: 'Push alerts', items: [
       fact('Push alerts', info.push ? 'On' : 'Off'),
