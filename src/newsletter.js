@@ -112,7 +112,7 @@ export function digestContent(town, data, now = Date.now()) {
   if (!alerts.length && !weather && !roads && !snow && !events.length && !stories.length) return null;
   return {
     site: siteOf(town), townName: town.name, url: baseOf(town), day: fmtDay(tz, now), shortDay: shortDay(tz, now), today,
-    color: TOWN_THEMES[townTheme(town)],
+    color: TOWN_THEMES[townTheme(town)], logo: emailLogo(town),
     alerts: alerts.map((a) => ({ title: a.title, summary: clip(a.summary, 240), link: safeUrl(a.link), source: a.sourceLabel || '' })),
     weather, roads, snow, events, stories, sky,
   };
@@ -125,12 +125,41 @@ export function digestSubject(c) {
   return clip(`${c.shortDay}: ${lead}`, 110);
 }
 
+// ---------- email look: a logo built from HTML (no images, so it shows even when images are off) ----------
+const SERIF = "Georgia,'Times New Roman',serif";
+const SANS = 'Arial,Helvetica,sans-serif';
+const AMBER = '#d98e2b';
+
+/** The town's logo as email-safe HTML: name in white beside the blue ".buzz" circle (red rock for rock towns). */
+export function emailLogo(town) {
+  const word = String(town.brand?.logoWord || town.name.toLowerCase()).trim();
+  const style = town.brand?.logo || 'thetown';
+  const dot = style === 'rock' ? '#d9784a' : '#5aa3d6';
+  const ink = style === 'rock' ? '#4a1c0a' : '#1a4360';
+  const inside = style === 'own'
+    ? `<span style="font:700 17px ${SERIF};color:${ink}">.buzz</span>`
+    : `<span style="font:700 12px ${SERIF};color:${ink};display:block;line-height:13px;padding-top:6px">thetown</span><span style="font:700 15px ${SERIF};color:${ink};display:block;line-height:16px">.buzz</span>`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr>
+<td style="font:700 30px/1 ${SERIF};color:#f6efe2;padding-right:4px;white-space:nowrap">${esc(word)}</td>
+<td style="width:60px;height:60px;border-radius:30px;background:${dot};text-align:center;vertical-align:middle">${inside}</td>
+<td style="font-size:22px;padding-left:6px;vertical-align:bottom">&#128029;</td>
+</tr></table>`;
+}
+
+/** Shared header band: logo on the town color, then a thin amber line and the kicker. */
+function emailHeader(color, logo, kicker) {
+  return `<tr><td style="background:${color};padding:22px 24px 18px">${logo}
+  <div style="font:700 12px ${SANS};letter-spacing:2px;text-transform:uppercase;color:#f3d9a8;margin-top:12px">${kicker}</div>
+</td></tr>
+<tr><td style="height:4px;line-height:4px;font-size:0;background:${AMBER}">&nbsp;</td></tr>`;
+}
+
 const UNSUB = '%%UNSUBSCRIBE_URL%%'; // replaced per person at send time
 
 /** HTML and plain text for one day's email. The footer's unsubscribe link is filled per person. */
 export function renderDigest(c, { postalAddress = '' } = {}) {
   const a = (href, text, style = '') => (href ? `<a href="${esc(href)}" style="color:${c.color};${style}">${esc(text)}</a>` : esc(text));
-  const h2 = (t) => `<h2 style="font:700 17px Georgia,'Times New Roman',serif;color:#1d2731;margin:26px 0 8px;padding-bottom:4px;border-bottom:1px solid #e3e7eb">${esc(t)}</h2>`;
+  const h2 = (t, icon = '') => `<h2 style="font:700 18px ${SERIF};color:${c.color};margin:28px 0 10px;padding-bottom:6px;border-bottom:2px solid #f3d9a8">${icon ? `<span style="font-size:18px">${icon}</span>&nbsp; ` : ''}${esc(t)}</h2>`;
   const src = (s, href) => (s ? `<p style="margin:4px 0 0;font-size:12px;color:#6b7781">${href ? a(href, s, 'color:#6b7781') : esc(s)}</p>` : '');
   const p = (html, style = '') => `<p style="margin:0 0 6px;${style}">${html}</p>`;
   const deg = (n, u) => (n == null ? '' : `${n}°${u === 'C' ? 'C' : ''}`);
@@ -146,52 +175,55 @@ export function renderDigest(c, { postalAddress = '' } = {}) {
   if (c.weather) {
     const w = c.weather;
     const hl = [w.hi != null && `High ${deg(w.hi, w.unit)}`, w.lo != null && `low ${deg(w.lo, w.unit)}`].filter(Boolean).join(', ');
-    parts.push(h2('Weather'),
-      p(`<strong>${esc(w.short)}</strong>${hl ? ` · ${esc(hl)}` : ''}${w.snow ? ` · New snow ${esc(w.snow)}` : ''}`),
+    parts.push(h2('Weather', '&#127780;&#65039;'),
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f7f3ea;border-radius:8px;margin:0 0 8px"><tr><td style="padding:12px 14px">
+        <div style="font:700 20px ${SERIF};color:#1d2731">${esc(w.short)}</div>
+        ${hl || w.snow ? `<div style="font-size:15px;color:#3c4852;margin-top:2px">${esc(hl)}${w.snow ? `${hl ? ' · ' : ''}<strong style="color:${c.color}">New snow ${esc(w.snow)}</strong>` : ''}</div>` : ''}
+      </td></tr></table>`,
       w.detail ? p(`${esc(w.name)}: ${esc(w.detail)}`, 'font-size:14px;color:#3c4852') : '',
       w.later?.detail ? p(`${esc(w.later.name)}: ${esc(w.later.detail)}`, 'font-size:14px;color:#3c4852') : '',
       src(w.source, w.link));
     text.push('WEATHER', `${w.short}${hl ? ` · ${hl}` : ''}${w.snow ? ` · New snow ${w.snow}` : ''}`, w.detail ? `${w.name}: ${w.detail}` : '', '');
   }
   if (c.roads) {
-    parts.push(h2('Roads'), ...c.roads.routes.map((x) => p(`<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${LEVEL[x.level] || LEVEL.unknown};margin-right:6px"></span><strong>${esc(x.label)}</strong> · ${esc(x.status)}`)),
+    parts.push(h2('Roads', '&#128663;'), ...c.roads.routes.map((x) => p(`<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${LEVEL[x.level] || LEVEL.unknown};margin-right:6px"></span><strong>${esc(x.label)}</strong> · ${esc(x.status)}`)),
       src(c.roads.source, c.roads.link));
     text.push('ROADS', ...c.roads.routes.map((x) => `${x.label}: ${x.status}`), '');
   }
   if (c.snow) {
     const s = c.snow;
     const bits = [s.new24 != null && `${s.new24}" new in 24 h`, s.base != null && `${s.base}" base`, s.lifts && `${s.lifts} lifts open`, s.trails && `${s.trails} trails`, s.condition].filter(Boolean);
-    parts.push(h2('Lifts & snow'), p(esc(bits.join(' · '))), src(s.source, s.link));
+    parts.push(h2('Lifts & snow', '&#9975;&#65039;'), p(esc(bits.join(' · '))), src(s.source, s.link));
     text.push('LIFTS & SNOW', bits.join(' · '), '');
   }
   if (c.events.length) {
-    parts.push(h2('Today'), ...c.events.map((e) => p(`<span style="color:#6b7781;font-size:14px">${esc(e.time)}</span> &nbsp;${a(e.link, e.title)}`)));
+    parts.push(h2('Happening today', '&#128197;'), ...c.events.map((e) => p(`<span style="color:#6b7781;font-size:14px">${esc(e.time)}</span> &nbsp;${a(e.link, e.title)}`)));
     text.push('TODAY', ...c.events.map((e) => `${e.time}  ${e.title}${e.link ? ` <${e.link}>` : ''}`), '');
   }
   if (c.stories.length) {
-    parts.push(h2('Top stories'), ...c.stories.map((x) => `<div style="margin:0 0 12px">${p(`<strong>${a(x.link, x.title, 'text-decoration:none')}</strong>`)}${x.summary ? p(esc(x.summary), 'font-size:14px;color:#3c4852') : ''}${src(x.source)}</div>`));
+    parts.push(h2('Top stories', '&#128240;'), ...c.stories.map((x) => `<div style="margin:0 0 12px">${p(`<strong>${a(x.link, x.title, 'text-decoration:none')}</strong>`)}${x.summary ? p(esc(x.summary), 'font-size:14px;color:#3c4852') : ''}${src(x.source)}</div>`));
     text.push('TOP STORIES', ...c.stories.flatMap((x) => [`${x.title} (${x.source})`, x.link, '']));
   }
   if (c.sky) {
     const line = [`Sunrise ${c.sky.sunrise}`, c.sky.sunset && `sunset ${c.sky.sunset}`, c.sky.moon].filter(Boolean).join(' · ');
-    parts.push(h2('Sun & moon'), p(esc(line)));
+    parts.push(h2('Sun & moon', '&#127749;'), p(esc(line)));
     text.push('SUN & MOON', line, '');
   }
   const address = postalAddress ? `${LEGAL.operator}, ${postalAddress}` : LEGAL.operator;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(c.site)}</title></head>
-<body style="margin:0;padding:0;background:#f2f4f6">
+<body style="margin:0;padding:0;background:#efe9dd">
 <div style="display:none;max-height:0;overflow:hidden">${esc(digestSubject(c))}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f4f6"><tr><td align="center" style="padding:16px 8px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:8px;overflow:hidden">
-<tr><td style="background:${c.color};padding:18px 22px;color:#ffffff">
-  <div style="font:700 22px Georgia,'Times New Roman',serif">${esc(c.site)}</div>
-  <div style="font:14px Arial,Helvetica,sans-serif;opacity:.9">The Daily Buzz · ${esc(c.day)}</div>
-</td></tr>
-<tr><td style="padding:18px 22px 8px;font:15px/1.45 Arial,Helvetica,sans-serif;color:#1d2731">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#efe9dd"><tr><td align="center" style="padding:20px 8px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden">
+${emailHeader(c.color, c.logo, `The Daily Buzz &middot; ${esc(c.day)}`)}
+<tr><td style="padding:20px 24px 8px;font:15px/1.5 ${SANS};color:#1d2731">
+<p style="margin:0 0 4px;font:700 22px ${SERIF};color:#1d2731">Good morning, ${esc(c.townName)}!</p>
+<p style="margin:0 0 6px;color:#3c4852">Here's what's buzzing today.</p>
 ${parts.join('\n')}
-<p style="margin:26px 0 8px;text-align:center"><a href="${esc(c.url)}/" style="display:inline-block;background:${c.color};color:#ffffff;text-decoration:none;font-weight:bold;padding:10px 18px;border-radius:6px">Open ${esc(c.site)} for live updates</a></p>
+<p style="margin:30px 0 6px;text-align:center"><a href="${esc(c.url)}/" style="display:inline-block;background:${c.color};color:#ffffff;text-decoration:none;font:bold 16px ${SANS};padding:13px 24px;border-radius:999px">Open ${esc(c.site)} for live updates &rarr;</a></p>
+<p style="margin:14px 0 8px;text-align:center;font:italic 15px ${SERIF};color:#3c4852">Have a great day out there. &mdash; The Buzz &#128029;</p>
 </td></tr>
-<tr><td style="padding:14px 22px 20px;font:12px/1.5 Arial,Helvetica,sans-serif;color:#6b7781;border-top:1px solid #e3e7eb">
+<tr><td style="padding:16px 24px 22px;font:12px/1.5 ${SANS};color:#6b7781;background:#faf7f1;border-top:1px solid #ece4d4">
   You're getting this because you signed up for the Daily Buzz for ${esc(c.townName)} at ${a(`${c.url}/`, c.url.replace(/^https?:\/\//, ''), 'color:#6b7781')}.
   Not for emergencies: call 911. Every item links to its source.<br>
   <a href="${UNSUB}" style="color:#6b7781">Unsubscribe</a> · <a href="${esc(c.url)}/privacy" style="color:#6b7781">Privacy</a><br>
@@ -206,17 +238,31 @@ ${parts.join('\n')}
 export function confirmMessage(town, link) {
   const site = siteOf(town);
   const color = TOWN_THEMES[townTheme(town)];
+  const li = (icon, t) => `<tr><td style="width:30px;font-size:18px;padding:4px 0;vertical-align:top">${icon}</td><td style="padding:5px 0;font:15px/1.4 ${SANS};color:#1d2731">${t}</td></tr>`;
   return {
     subject: `Confirm your ${site} Daily Buzz email`,
-    html: `<!doctype html><html><body style="margin:0;padding:24px 12px;background:#f2f4f6;font:15px/1.5 Arial,Helvetica,sans-serif;color:#1d2731">
-<div style="max-width:520px;margin:0 auto;background:#fff;border-radius:8px;padding:22px">
-<h1 style="font:700 20px Georgia,serif;margin:0 0 12px">One click to go</h1>
-<p>Someone (hopefully you) asked for the Daily Buzz for ${esc(town.name)}: a short morning email with alerts, weather, roads, snow, today's events and the top local stories.</p>
-<p style="text-align:center;margin:22px 0"><a href="${esc(link)}" style="background:${color};color:#fff;text-decoration:none;font-weight:bold;padding:11px 20px;border-radius:6px;display:inline-block">Yes, send me the Daily Buzz</a></p>
-<p style="font-size:13px;color:#6b7781">If you didn't ask for this, ignore this email and you won't hear from us again. The link works for ${PENDING_DAYS} days.</p>
-<p style="font-size:13px;color:#6b7781">${esc(site)} · ${esc(LEGAL.operator)}</p>
-</div></body></html>`,
-    text: `Someone (hopefully you) asked for the Daily Buzz for ${town.name}: a short morning email with alerts, weather, roads, snow, today's events and the top local stories.\n\nConfirm here: ${link}\n\nIf you didn't ask for this, ignore this email and you won't hear from us again. The link works for ${PENDING_DAYS} days.\n\n${site} · ${LEGAL.operator}`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(site)}</title></head>
+<body style="margin:0;padding:0;background:#efe9dd">
+<div style="display:none;max-height:0;overflow:hidden">One click and ${esc(town.name)} lands in your inbox every morning.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#efe9dd"><tr><td align="center" style="padding:20px 8px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:#ffffff;border-radius:12px;overflow:hidden">
+${emailHeader(color, emailLogo(town), 'The Daily Buzz')}
+<tr><td style="padding:24px 26px 8px;font:15px/1.5 ${SANS};color:#1d2731">
+<h1 style="font:700 24px ${SERIF};margin:0 0 10px;color:#1d2731">One click to go!</h1>
+<p style="margin:0 0 14px">Someone (hopefully you) asked for the Daily Buzz for ${esc(town.name)}. Every morning, you'll get:</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 6px">
+${li('&#9888;&#65039;', 'Alerts that matter today')}
+${li('&#127780;&#65039;', 'The weather, plus new snow')}
+${li('&#128663;', 'Road conditions')}
+${li('&#128197;', "What's happening around town")}
+${li('&#128240;', 'The top local stories, each linked to its source')}
+</table>
+<p style="text-align:center;margin:26px 0 22px"><a href="${esc(link)}" style="background:${color};color:#ffffff;text-decoration:none;font:bold 17px ${SANS};padding:14px 28px;border-radius:999px;display:inline-block">Yes, send me the Daily Buzz &#128029;</a></p>
+<p style="font-size:13px;color:#6b7781;margin:0 0 6px">If you didn't ask for this, just ignore this email and you won't hear from us again. The link works for ${PENDING_DAYS} days.</p>
+</td></tr>
+<tr><td style="padding:14px 26px 20px;font:12px/1.5 ${SANS};color:#6b7781;background:#faf7f1;border-top:1px solid #ece4d4">${esc(site)} &middot; ${esc(LEGAL.operator)}</td></tr>
+</table></td></tr></table></body></html>`,
+    text: `Someone (hopefully you) asked for the Daily Buzz for ${town.name}. Every morning: alerts, weather and new snow, roads, what's happening around town, and the top local stories, each linked to its source.\n\nConfirm here: ${link}\n\nIf you didn't ask for this, ignore this email and you won't hear from us again. The link works for ${PENDING_DAYS} days.\n\n${site} · ${LEGAL.operator}`,
   };
 }
 
