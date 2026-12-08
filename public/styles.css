@@ -1206,6 +1206,9 @@ main.legal li { margin-bottom: 6px; }
 .fb-error:empty { display: none; }
 .fb-note { font-size: 14px; margin-top: 8px; }
 main.fb { max-width: 680px; }
+/* Narrow pages (feedback, Daily Buzz, legal): the footer lines up with the page column. */
+main.fb ~ .foot { max-width: 680px; }
+main.legal ~ .foot { max-width: 780px; }
 .fb-error { color: var(--rust); font-weight: 600; margin: 6px 0 0; }
 
 /* The Daily Buzz sign-up (home page footer and /daily). */
