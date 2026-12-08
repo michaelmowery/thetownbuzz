@@ -67,7 +67,45 @@ $('#login-form').addEventListener('submit', async (e) => {
     route();
   } catch (err) { $('#login-error').textContent = err.message; }
 });
-$('#logout').addEventListener('click', async () => { await api('/logout', {}).catch(() => {}); ME = null; showLogin(); });
+$('#logout').addEventListener('click', async () => { setMe(false); await api('/logout', {}).catch(() => {}); ME = null; showLogin(); });
+
+// Round account button (upper right), like the public site's: initials, then a small menu.
+const KEY_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg>';
+function initialsOf(name) {
+  const parts = String(name || '').trim().split(/[\s._@-]+/).filter(Boolean);
+  return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] || '?')[0]).toUpperCase();
+}
+function drawMe() {
+  const person = ME?.kind === 'person';
+  const role = person ? (ME.role === 'admin' ? 'Admin' : 'Editor') : 'Owner';
+  const ini = person ? initialsOf(ME.name || ME.email) : '';
+  $('#me-initials').innerHTML = person ? '' : KEY_SVG;
+  if (person) $('#me-initials').textContent = ini;
+  $('#me-avatar').innerHTML = $('#me-initials').innerHTML;
+  $('#me-name').textContent = person ? ME.name : 'Main admin password';
+  $('#me-sub').textContent = person ? `${ME.email} · ${role}` : 'Owner sign-in';
+  $('#me-settings-label').textContent = isAdmin() ? 'Admin settings' : 'My account';
+  $('#me-btn').setAttribute('aria-label', person ? `Your account: ${ME.name}, ${role}` : 'Your account: owner');
+  $('#me-btn').title = person ? `${ME.name} · ${role}` : 'Owner (main password)';
+}
+function setMe(open) {
+  $('#me-menu').hidden = !open;
+  $('#me-btn').setAttribute('aria-expanded', String(open));
+  if (open) $('#me-menu [role="menuitem"]')?.focus({ preventScroll: true });
+}
+$('#me-btn').addEventListener('click', () => setMe($('#me-menu').hidden));
+$('#me-menu').addEventListener('click', (e) => { if (e.target.closest('a.me-item')) setMe(false); });
+document.addEventListener('click', (e) => { if (!$('#me-menu').hidden && !e.target.closest('.me-wrap')) setMe(false); });
+document.addEventListener('keydown', (e) => {
+  if ($('#me-menu').hidden) return;
+  if (e.key === 'Escape') { setMe(false); $('#me-btn').focus(); return; }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const items = [...document.querySelectorAll('#me-menu [role="menuitem"]')];
+    const i = items.indexOf(document.activeElement);
+    items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+  }
+});
 
 // A setup link (#setup=<token>) from an admin: pick a password, then you're signed in.
 async function setupPage(token) {
@@ -219,7 +257,7 @@ async function route() {
   $('#nav').hidden = false;
   document.querySelectorAll('[data-admin-only]').forEach((n) => { n.hidden = !isAdmin(); });
   $('#nav-settings').textContent = isAdmin() ? 'Admin settings' : 'My account';
-  $('#who').textContent = ME.kind === 'person' ? `${ME.name} · ${ME.role === 'admin' ? 'Admin' : 'Editor'}` : '';
+  drawMe();
   document.querySelectorAll('[data-nav]').forEach((n) => n.toggleAttribute('aria-current',
     (n.dataset.nav === 'towns' && /^(towns|new-town)$/.test(page)) || (n.dataset.nav === 'admin-settings' && page === 'admin-settings')
     || (n.dataset.nav === 'people' && page === 'people') || (n.dataset.nav === 'feedback' && page === 'feedback') || (n.dataset.nav === 'email' && page === 'email')));
