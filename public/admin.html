@@ -18,8 +18,16 @@
       <a href="#feedback" data-nav="feedback">Feedback <span class="nav-count" id="feedback-count" hidden></span></a>
       <a href="#admin-settings" data-nav="admin-settings" id="nav-settings">Admin settings</a>
       <a href="/admin/analytics" target="_blank" rel="noopener" data-admin-only>Analytics ↗</a>
-      <span class="muted small" id="who"></span>
-      <button type="button" class="link" id="logout">Sign out</button>
+      <div class="me-wrap">
+        <button type="button" class="me-btn" id="me-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="me-menu" aria-label="Your account"><span id="me-initials"></span></button>
+        <div class="me-menu" id="me-menu" role="menu" aria-label="Your account" hidden>
+          <div class="me-head"><span class="me-avatar" id="me-avatar" aria-hidden="true"></span><span><b id="me-name"></b><small id="me-sub"></small></span></div>
+          <a class="me-item" role="menuitem" href="#admin-settings" id="me-settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span id="me-settings-label">Admin settings</span></a>
+          <a class="me-item" role="menuitem" href="https://thetown.buzz/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg><span>View the site</span></a>
+          <div class="me-sep" role="separator"></div>
+          <button type="button" class="me-item" role="menuitem" id="logout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg><span>Sign out</span></button>
+        </div>
+      </div>
     </nav>
   </header>
 

@@ -254,7 +254,6 @@ input.locked:not(:placeholder-shown) { color: var(--ink) !important; opacity: 1;
 .town-checks .check { display: inline-flex; align-items: center; gap: .3rem; font-weight: 400; margin: 0; }
 .setup-link input { min-width: 0; flex: 1 1 16rem; font-family: ui-monospace, monospace; font-size: .85rem; }
 .people-list .row { gap: .4rem; }
-#who { margin-left: .25rem; color: rgba(255,255,255,.8); }
 
 /* Feedback inbox */
 .nav-count { display: inline-block; min-width: 1.3em; padding: 0 .35em; margin-left: .2rem; border-radius: 999px; background: var(--amber); color: #fff; font-size: .75rem; font-weight: 700; text-align: center; line-height: 1.4; }
@@ -274,3 +273,29 @@ input.locked:not(:placeholder-shown) { color: var(--ink) !important; opacity: 1;
 .setup-copy { margin-top: .75rem; }
 .setup-copy > summary { cursor: pointer; color: var(--muted, #5b6770); }
 .setup-copy[open] > summary { margin-bottom: .5rem; }
+
+/* Round account button (upper right), matching the public site. */
+.me-wrap { position: relative; margin-left: .25rem; }
+.me-btn { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--amber); color: #1f1a10; font: 700 13px/1 system-ui, -apple-system, sans-serif; box-shadow: 0 0 0 2px rgba(255,255,255,.55); }
+.me-btn:hover { filter: brightness(1.06); }
+.me-btn[aria-expanded="true"] { box-shadow: 0 0 0 2px #fff, 0 0 0 5px rgba(255,255,255,.3); }
+.me-btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.me-btn svg, .me-avatar svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.me-menu { position: absolute; top: calc(100% + 10px); right: -4px; z-index: 30; width: min(290px, calc(100vw - 20px));
+  background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 6px; }
+.me-head { display: flex; align-items: center; gap: 12px; padding: 10px 10px 12px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.me-avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--amber); color: #1f1a10; font-weight: 700; font-size: 16px; }
+.me-head b { display: block; }
+.me-head small { display: block; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.top .me-menu a.me-item, .me-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: none;
+  text-align: left; font: inherit; font-weight: 400; color: var(--ink); text-decoration: none; cursor: pointer; }
+.me-item:hover, .me-item:focus-visible { background: var(--bg); outline: none; }
+.me-item svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.me-sep { height: 1px; background: var(--line); margin: 6px 4px; }
+/* Phones: the nav wraps under the title instead of running off the screen; the round button stays top right. */
+@media (max-width: 640px) {
+  .top { position: relative; padding-right: 60px; }
+  .top-nav { flex-wrap: wrap; gap: .35rem .9rem; }
+  .me-wrap { position: absolute; top: .55rem; right: 16px; margin: 0; }
+}
