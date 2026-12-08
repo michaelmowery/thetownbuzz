@@ -144,6 +144,8 @@ const admin = createAdmin({
   },
   siteSize: () => siteSize({ db, dataDir: DATA_DIR, demo: DEMO, appCode: appCode ??= appCodeSize(ROOT) }),
   runNow: (townId, key) => scheduler.runNow(townId, key),
+  // People setup links go out through the Daily Buzz sender (set up below, used later).
+  sendEmail: { get live() { return !!sender?.live; }, sendOne: (m) => sender.sendOne(m) },
   onResources() { templateCache.clear(); logoFiller.tick(); }, // a new or changed website gets its logo looked up now
   onChange() {
     const before = new Set(towns.map((t) => t.id));

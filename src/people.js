@@ -107,3 +107,24 @@ export function createPeople(db) {
     touchLogin: (id) => raw.prepare('UPDATE admin_users SET last_login = ? WHERE id = ?').run(Date.now(), Number(id)),
   };
 }
+
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/** The email with a person's setup link (first sign-in, or a password reset). */
+export function setupMessage(person, url, by = '') {
+  const role = person.role === 'admin' ? 'an admin' : 'an editor';
+  const reset = !!person.hasPassword;
+  const subject = reset ? 'Reset your Buzz admin password' : `You're ${role} on The Town Buzz`;
+  const lead = reset ? 'Here is a link to pick a new password for the Buzz admin.'
+    : `${by && by !== 'Main admin password' ? `${by} added you` : 'You were added'} as ${role} on The Town Buzz admin.`;
+  const after = `It works once and lasts ${SETUP_DAYS} days. Then you sign in at admin.thetown.buzz with ${person.email} and your password.`;
+  const text = `Hi ${person.name},\n\n${lead}\n\nPick your password here:\n${url}\n\n${after}\n\nIf you weren't expecting this, you can ignore it.\n`;
+  const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#f4f1ea;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1d2a33">
+<div style="max-width:480px;margin:0 auto;background:#fff;border-radius:12px;padding:28px">
+<p style="margin:0 0 12px">Hi ${escHtml(person.name)},</p>
+<p style="margin:0 0 20px">${escHtml(lead)}</p>
+<p style="margin:0 0 20px"><a href="${escHtml(url)}" style="display:inline-block;background:#2f4a3a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:600">${reset ? 'Pick a new password' : 'Pick your password'}</a></p>
+<p style="font-size:13px;color:#5b6770;margin:0 0 8px">${escHtml(after)}</p>
+<p style="font-size:13px;color:#5b6770;margin:0">If you weren't expecting this, you can ignore it.</p>
+</div></body></html>`;
+  return { to: person.email, subject, text, html, tag: 'admin-setup' };
+}

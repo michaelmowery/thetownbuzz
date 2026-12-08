@@ -14,7 +14,7 @@
 // admin (everything) or an editor (only their towns). Every admin route says whether
 // an editor may use it (EDITOR_ROUTES); anything not listed there is admins only.
 import crypto from 'node:crypto';
-import { createPeople, normalizePerson, publicPerson, MIN_PERSON_PASSWORD } from './people.js';
+import { createPeople, normalizePerson, publicPerson, setupMessage, MIN_PERSON_PASSWORD } from './people.js';
 import { adapterCatalog, itemSourcesOf, nearbyRoutes, testSource } from './adapters.js';
 import { exportTown, loadTowns, normalizeSource, normalizeTown, starterSources } from './towns.js';
 import { sourceHealth, townColor, FEED_NAMES } from './health.js';
@@ -56,7 +56,7 @@ export const MIN_PASSWORD = 10;
 const scrypt = (pw, salt) => crypto.scryptSync(String(pw), Buffer.from(salt, 'base64'), 32);
 const sameBytes = (a, b) => a.length === b.length && crypto.timingSafeEqual(a, b);
 
-export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChange = () => {}, onResources = () => {}, runNow = () => false, serverInfo = () => ({}), siteSize = () => null, env = process.env, deps = {}, log = console } = {}) {
+export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChange = () => {}, onResources = () => {}, runNow = () => false, serverInfo = () => ({}), siteSize = () => null, sendEmail = null, env = process.env, deps = {}, log = console } = {}) {
   const enabled = typeof password === 'string' && password.length >= MIN_PASSWORD;
   if (password && !enabled) log.warn?.(`ADMIN_PASSWORD is shorter than ${MIN_PASSWORD} characters, so the admin is off`);
 
@@ -212,6 +212,12 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
     const route = `${req.method} ${url.pathname.slice('/api/admin'.length)}`;
     const secure = req.headers['x-forwarded-proto'] === 'https' || !/^(localhost|[\w-]+\.localhost|127\.0\.0\.1)(:\d+)?$/.test(String(req.headers.host || ''));
     const signInCookie = (person = null) => ({ 'Set-Cookie': `${COOKIE}=${token(person)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DAYS * 86400}${secure ? '; Secure' : ''}` });
+    // Email the setup link when real sending is on; the page always shows it to copy too.
+    const emailSetup = async (id, link, by) => {
+      if (!sendEmail?.live) return false;
+      const p = people.get(id);
+      try { await sendEmail.sendOne(setupMessage(p, link, by)); log.info?.(`admin: setup link emailed to ${p.email}`); return true; } catch (e) { log.warn?.(`admin: setup email to ${p.email} failed: ${e.message}`); return false; }
+    };
     const setupUrl = (tok) => `${secure ? 'https' : 'http'}://${String(req.headers.host || '')}/admin#setup=${tok}`;
 
     if (req.method === 'POST') {
@@ -378,14 +384,16 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
       const saved = people.save(person, who.name);
       log.info?.(`admin: ${who.name} ${person.id ? 'updated' : 'added'} ${saved.role} ${saved.email}`);
       const setup = person.id ? null : setupUrl(people.newSetupToken(saved.id));
-      return ok({ person: publicPerson(people.get(saved.id)), setupUrl: setup });
+      const emailed = setup ? await emailSetup(saved.id, setup, who.name) : false;
+      return ok({ person: publicPerson(people.get(saved.id)), setupUrl: setup, emailed });
     }
     if (route === 'POST /people/link') {
       const p = people.get(body.id);
       if (!p) return bad('No such person', 404);
       const link = setupUrl(people.newSetupToken(p.id));
       log.info?.(`admin: ${who.name} made a new setup link for ${p.email}`);
-      return ok({ person: publicPerson(people.get(p.id)), setupUrl: link });
+      const emailed = await emailSetup(p.id, link, who.name);
+      return ok({ person: publicPerson(people.get(p.id)), setupUrl: link, emailed });
     }
     if (route === 'POST /people/delete') {
       const p = people.get(body.id);

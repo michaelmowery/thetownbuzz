@@ -206,3 +206,32 @@ test('feedback inbox: admins see everything, editors only their towns', async ()
   assert.equal((await ctx.call(own, 'POST', '/api/admin/feedback/delete', { id: theirs })).status, 200);
   assert.equal(ctx.db.listFeedback().length, 2);
 });
+
+test('setup links are emailed when sending is on, and still shown to copy', async () => {
+  const sent = [];
+  const db = openDb(':memory:');
+  importConfigs(db, configs);
+  const sendEmail = { live: true, async sendOne(m) { sent.push(m); return 'id'; } };
+  const admin = createAdmin({ db, password: PW, log: quiet, sendEmail });
+  const call = async (cookie, method, p, body) => { const r = fakeReq(method, p, { cookie, body }); return admin.handle(r.req, r.url, r.read); };
+  const own = (await call(null, 'POST', '/api/admin/login', { password: PW })).headers['Set-Cookie'].split(';')[0];
+  const added = await call(own, 'POST', '/api/admin/people', { person: { name: 'Sam', email: 'sam@example.com', role: 'editor', towns: ['telluride'] } });
+  assert.equal(added.body.emailed, true);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].to, 'sam@example.com');
+  assert.match(sent[0].subject, /an editor/);
+  assert.ok(sent[0].text.includes(added.body.setupUrl));
+  // A new link is emailed too; a failed send still returns the link to copy.
+  sendEmail.sendOne = async () => { throw new Error('down'); };
+  const again = await call(own, 'POST', '/api/admin/people/link', { id: added.body.person.id });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.emailed, false);
+  assert.match(again.body.setupUrl, /#setup=/);
+});
+
+test('without sending on, setup links are only shown', async () => {
+  const ctx = setup();
+  const own = await owner(ctx);
+  const added = await ctx.call(own, 'POST', '/api/admin/people', { person: { name: 'Lee', email: 'lee@example.com', role: 'admin' } });
+  assert.equal(added.body.emailed, false);
+});
