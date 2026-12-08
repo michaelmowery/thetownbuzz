@@ -64,7 +64,7 @@ RESEND_WEBHOOK_SECRET=whsec_...    # Resend > Webhooks > the endpoint below > Si
 # optional: EMAIL_FROM (buzz@daily.thetown.buzz), EMAIL_REPLY_TO (feedback@thetown.buzz)
 ```
 
-Webhook: in Resend > Webhooks, add `https://telluride.thetown.buzz/api/email/resend` with the
+Webhook: in Resend > Webhooks, add `https://telluride.buzz/api/email/resend` with the
 events email.bounced, email.complained and email.suppressed. Per-town on/off, send time,
 preview and test sends: admin > Email. Free plan limit: 100 emails a day, 3,000 a month.
 
