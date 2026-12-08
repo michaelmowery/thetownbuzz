@@ -549,6 +549,35 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
     return raw.prepare('DELETE FROM email_subs WHERE id = ?').run(Number(id)).changes > 0;
   }
 
+  // ---------- signed-in visitors (Settings switch) ----------
+  // Their address is already proven by the sign-in code, so no confirm email is needed.
+  /** 'active' | 'pending' | 'off' | 'blocked' (bounced or marked as spam) for an address and town. */
+  function statusFor(email, townId) {
+    const r = raw.prepare('SELECT status FROM email_subs WHERE email = ? AND town_id = ?').get(String(email || '').toLowerCase(), townId);
+    if (!r || r.status === 'unsubscribed') return 'off';
+    return r.status === 'bounced' || r.status === 'complained' ? 'blocked' : r.status;
+  }
+  /** Turn a town's Daily Buzz on or off for a signed-in visitor. Returns the new status or { error }. */
+  function setForMember(town, email, on) {
+    const e = String(email || '').trim().toLowerCase();
+    if (!e) return { error: 'Sign in first' };
+    const now0 = clock();
+    const r = raw.prepare('SELECT * FROM email_subs WHERE email = ? AND town_id = ?').get(e, town.id);
+    if (!on) {
+      if (r && (r.status === 'active' || r.status === 'pending')) {
+        raw.prepare("UPDATE email_subs SET status = 'unsubscribed', ended_at = ? WHERE id = ?").run(now0, r.id);
+        log.info?.(`newsletter: turned off in Settings for ${town.id}`);
+      }
+      return { status: statusFor(e, town.id) };
+    }
+    if (!openFor(town)) return { error: "This town's email isn't open yet." };
+    if (r && (r.status === 'bounced' || r.status === 'complained')) return { error: "Our emails to this address didn't get through before, so we stopped sending. Email feedback@thetown.buzz and we'll turn it back on." };
+    if (!r) raw.prepare("INSERT INTO email_subs (email, town_id, status, created_at, confirmed_at) VALUES (?, ?, 'active', ?, ?)").run(e, town.id, now0, now0);
+    else if (r.status !== 'active') raw.prepare("UPDATE email_subs SET status = 'active', confirmed_at = ?, ended_at = NULL WHERE id = ?").run(now0, r.id);
+    log.info?.(`newsletter: turned on in Settings for ${town.id}`);
+    return { status: 'active' };
+  }
+
   const turnstileSiteKey = () => (turnstileOn() ? String(env.TURNSTILE_SITE_KEY) : '');
-  return { subscribe, peek, confirm, unsubscribe, webhook, sendDaily, sendTest, preview, tick, start, stop, openFor, adminState, saveTown, remove, settingsFor, turnstileSiteKey };
+  return { subscribe, peek, confirm, unsubscribe, webhook, sendDaily, sendTest, preview, tick, start, stop, openFor, adminState, saveTown, remove, settingsFor, turnstileSiteKey, statusFor, setForMember };
 }

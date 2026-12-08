@@ -46,7 +46,7 @@ const privacy = `
   <li><strong>Your settings</strong>: hearted listings, pinned towns, color picks, hidden tiles and the towns you compare, with when each last changed.</li>
   <li><strong>Your signed-in devices</strong>: a cookie that keeps you signed in for 60 days (stored by us only as a hash), and a short label for each device, like "iPhone · Safari", with when it was last used, so you can see where you are signed in.</li>
 </ul>
-<p>We use this only to sign you in and keep your settings in step across your devices. We don't use it to track what you read, and we don't send you email you didn't ask for. In Settings you can download everything we hold about your account, sign out on every device, or delete your account; deleting removes your account, settings and sign-ins right away (copies in our backups are deleted as those backups age out). Signing up for the Daily Buzz is separate from your account: unsubscribe from the email itself.</p>
+<p>We use this only to sign you in and keep your settings in step across your devices. We don't use it to track what you read, and we don't send you email you didn't ask for. In Settings you can download everything we hold about your account, sign out on every device, or delete your account; deleting removes your account, settings and sign-ins right away (copies in our backups are deleted as those backups age out, within about 6 months). Signing up for the Daily Buzz is separate from your account: unsubscribe from the email itself.</p>
 
 <h2>Other services your browser talks to</h2>
 <p>Some parts of the page are loaded straight from other companies, so they see your IP address and browser type when you visit:</p>

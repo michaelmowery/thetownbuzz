@@ -153,3 +153,20 @@ test('helpers', () => {
   assert.match(legalFor('/privacy').body, /Your account \(optional\)/);
   assert.doesNotMatch(legalFor('/privacy').body, /If we add accounts/);
 });
+
+test('Daily Buzz switch for signed-in visitors: on at once, off, and bounced stays off', async () => {
+  const { createNewsletter } = await import('../src/newsletter.js');
+  const db = openDb(':memory:');
+  const sender = { ...createLogSender({ log: quiet }), live: true };
+  const nl = createNewsletter({ db, sender, log: quiet, getTowns: () => [town], getData: () => ({}) });
+  assert.equal(nl.statusFor('a@b.co', 'telluride'), 'off');
+  assert.deepEqual(nl.setForMember(town, 'A@b.co', true), { status: 'active' });
+  assert.equal(nl.statusFor('a@b.co', 'telluride'), 'active');
+  assert.equal(sender.sent.length, 0, 'no confirm email: the sign-in proved the address');
+  assert.deepEqual(nl.setForMember(town, 'a@b.co', false), { status: 'off' });
+  assert.deepEqual(nl.setForMember(town, 'a@b.co', true), { status: 'active' });
+  db.raw.prepare("UPDATE email_subs SET status = 'bounced'").run();
+  assert.equal(nl.statusFor('a@b.co', 'telluride'), 'blocked');
+  assert.ok(nl.setForMember(town, 'a@b.co', true).error);
+  assert.ok(nl.setForMember({ ...town, status: 'draft' }, 'c@b.co', true).error);
+});
