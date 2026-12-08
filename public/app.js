@@ -1057,6 +1057,7 @@ const PERSON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" 
 const ME_ICONS = {
   settings: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
   account: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="9" rx="1.5"/><path d="M7 18h5M18 9h3v10h-3z"/></svg>',
+  admin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>',
   out: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg>',
   share: SHARE_SVG,
 };
@@ -1083,6 +1084,7 @@ function meMenuHtml() {
   if (a?.signedIn) {
     return `<div class="me-head"><span class="me-avatar" aria-hidden="true">${esc(initialsOf(a.email))}</span>
       <span><b>Signed in</b><small>${esc(a.email)}</small></span></div>
+      ${a.admin ? `<a class="me-item" role="menuitem" href="${esc(a.admin.url)}">${ME_ICONS.admin}<span>${a.admin.role === 'admin' ? 'Admin' : 'Editor pages'}</span></a>` : ''}
       ${item('settings', 'settings', 'Settings')}${item('account', 'account', 'Account &amp; devices')}${item('share', 'share', 'Send to a friend')}
       <div class="me-sep" role="separator"></div>${item('signout', 'out', 'Sign out')}`;
   }

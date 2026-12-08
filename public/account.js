@@ -84,7 +84,7 @@
     loadedAt = Date.now();
     let d;
     try { d = await api('/api/account'); } catch { acct.loaded = true; emit(); return; }
-    Object.assign(acct, { open: !!d.open, signedIn: !!d.signedIn, email: d.email || '', devices: d.devices || [], loaded: true, dailyOpen: !!d.dailyOpen, daily: d.daily || null });
+    Object.assign(acct, { open: !!d.open, signedIn: !!d.signedIn, email: d.email || '', devices: d.devices || [], loaded: true, dailyOpen: !!d.dailyOpen, daily: d.daily || null, admin: d.admin || null });
     if (!d.signedIn) {
       if (loadState().uid) saveState({ uid: '', seen: {} }); // signed out elsewhere: next sign-in merges again
       emit();
@@ -144,7 +144,7 @@
   const signedOut = () => {
     saveState({ uid: '', seen: {} });
     srv = {};
-    Object.assign(acct, { signedIn: false, email: '', devices: [], daily: null, step: 'email', pendingEmail: '' });
+    Object.assign(acct, { signedIn: false, email: '', devices: [], daily: null, admin: null, step: 'email', pendingEmail: '' });
     emit();
   };
 

@@ -32,6 +32,7 @@ import { confirmAsk, confirmDone, signupForm, signupPage, unsubAsk, unsubDone } 
 import { fillActuals, forecastCheck } from './forecast-check.js';
 import { COOKIE as ACCOUNT_COOKIE, SESSION_DAYS, createAccounts, deviceLabel } from './accounts.js';
 import { homesKey, hopHosts, hopUrl, knownHost, safeBack } from './signin-hop.js';
+import { createPeople } from './people.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -470,6 +471,7 @@ async function handleEmailAdmin(req, res, url) {
 // ---------- visitor accounts ----------
 // One sign-in covers every *.thetown.buzz town (the cookie is on .thetown.buzz); a town on
 // its own domain (telluride.buzz) keeps its own cookie, for the same account.
+const staffPeople = createPeople(db); // admin/editor accounts (src/people.js), read here by email
 const isLocalHost = (req) => /^(localhost|[\w-]+\.localhost|127\.0\.0\.1)(:\d+)?$/.test(String(req.headers.host || ''));
 function accountCookie(req, token, maxAgeSec) {
   const host = hostOf(req);
@@ -532,7 +534,11 @@ async function handleAccount(req, res, url, town) {
   const keep = me?.renewed ? { 'Set-Cookie': accountCookie(req, me.token, SESSION_DAYS * 86400) } : {};
   if (route === 'GET /api/account') {
     if (!me) return reply({ ok: true, open: accounts.open(), signedIn: false, dailyOpen: newsletter.openFor(town) });
-    return reply({ ok: true, open: true, signedIn: true, email: me.email, hop: !hopped(req) && hopHosts(towns, hostOf(req), town).length > 0, prefs: accounts.prefs(me.userId), devices: accounts.devices(me.userId, me.id),
+    // Someone with an admin or editor account (same email, password set) gets a link to it.
+    const staff = staffPeople.byEmail(me.email);
+    const admin = staff?.hasPassword && (staff.role === 'admin' || staff.role === 'editor')
+      ? { role: staff.role, url: isLocalHost(req) ? '/admin' : 'https://admin.thetown.buzz/admin' } : null;
+    return reply({ ok: true, open: true, signedIn: true, email: me.email, admin, hop: !hopped(req) && hopHosts(towns, hostOf(req), town).length > 0, prefs: accounts.prefs(me.userId), devices: accounts.devices(me.userId, me.id),
       dailyOpen: newsletter.openFor(town), daily: newsletter.openFor(town) ? newsletter.statusFor(me.email, town.id) : null }, 200, keep);
   }
   if (route === 'GET /api/account/export') {
