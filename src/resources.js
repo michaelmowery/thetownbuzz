@@ -222,6 +222,20 @@ const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } 
 export const HEART_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 20.3s-7.6-4.6-9.2-9.3C1.7 7.7 3.8 4.5 7.1 4.5c2 0 3.5 1.1 4.9 2.9 1.4-1.8 2.9-2.9 4.9-2.9 3.3 0 5.4 3.2 4.3 6.5-1.6 4.7-9.2 9.3-9.2 9.3z"/></svg>';
 const heartButton = (r) => `<button type="button" class="res-heart" data-heart="${esc(r.id)}" aria-pressed="false" aria-label="Save ${esc(r.name)} to favorites" title="Save to favorites" hidden>${HEART_SVG}</button>`;
 
+// Beside a business listing's name: its logo (logos.js keeps a copy on our server),
+// or its first letter on one of a few colors, picked from the name so it never changes.
+export function logoMark(r, src = r.logo) {
+  if (src) {
+    const external = /^https?:/i.test(src);
+    return `<span class="res-mark"><img src="${esc(src)}" alt="" width="44" height="44" loading="lazy" decoding="async"${external ? ' referrerpolicy="no-referrer"' : ''}></span>`;
+  }
+  const plain = String(r.name || '').replace(/^(the|la|el|le)\s+/i, '');
+  const letter = (plain.match(/[\p{L}\p{N}]/u)?.[0] || '•').toUpperCase();
+  let n = 0;
+  for (const c of String(r.name || '')) n = (n * 31 + c.codePointAt(0)) >>> 0;
+  return `<span class="res-mark res-mark-letter" data-l="${esc(letter)}" data-c="${n % 8}" aria-hidden="true"></span>`;
+}
+
 function card(r, town, sponsored = false, heart = true) {
   const li = (cls) => `<li class="${cls}"${heart && r.id != null ? ` data-res="${esc(r.id)}"` : ''}>${heart && r.id != null ? `
           ${heartButton(r)}` : ''}`;
@@ -232,22 +246,25 @@ function card(r, town, sponsored = false, heart = true) {
   // A paid listing's link is marked sponsored, as search engines ask for paid links.
   if (r.website) bits.push(`<a class="res-btn" href="${esc(r.website)}" target="_blank" rel="${sponsored ? 'sponsored noopener' : 'noopener'}">${esc(host(r.website))}</a>`);
   if (r.address) bits.push(`<a class="res-btn" href="${esc(mapHref(r.address, town))}" target="_blank" rel="noopener">Map</a>`);
+  const tags = r.tags ? `<p class="res-tags">${esc(r.tags)}</p>` : '';
+  // Business listings (not in the Emergency box) lead with their logo or letter.
+  const withMark = heart && isBusiness(r.category);
+  const head = (extra = '') => (withMark
+    ? `<div class="res-head">${logoMark(r, (sponsored && r.sponsorLogo) || r.logo)}<div class="res-title"><p class="res-name">${esc(r.name)}</p>${extra}${tags}</div></div>`
+    : `<p class="res-name">${esc(r.name)}</p>${extra}
+          ${tags}`);
   if (sponsored) {
-    const logo = r.sponsorLogo ? `<img class="res-logo" src="${esc(r.sponsorLogo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '';
     return `${li('res res-sponsored')}
           <p class="res-sponsor-label">Sponsored</p>
-          <div class="res-sponsor-head">${logo}<p class="res-name">${esc(r.name)}</p></div>
-          ${r.sponsorTagline ? `<p class="res-tagline">${esc(r.sponsorTagline)}</p>` : ''}
-          ${r.tags ? `<p class="res-tags">${esc(r.tags)}</p>` : ''}
+          ${head(r.sponsorTagline ? `<p class="res-tagline">${esc(r.sponsorTagline)}</p>` : '')}
           ${r.note ? `<p class="res-note">${esc(r.note)}</p>` : ''}
           ${r.hours ? `<p class="res-hours"><span aria-hidden="true">🕒</span> ${esc(r.hours)}</p>` : ''}
           ${r.address ? `<p class="res-meta">${esc(r.address)}</p>` : ''}
           <p class="res-actions">${bits.join(' ')}</p>
         </li>`;
   }
-  return `${li('res')}
-          <p class="res-name">${esc(r.name)}</p>
-          ${r.tags ? `<p class="res-tags">${esc(r.tags)}</p>` : ''}
+  return `${li(withMark ? 'res res-biz' : 'res')}
+          ${head()}
           ${r.note ? `<p class="res-note">${esc(r.note)}</p>` : ''}
           ${r.hours ? `<p class="res-hours"><span aria-hidden="true">🕒</span> ${esc(r.hours)}</p>` : ''}
           ${r.address ? `<p class="res-meta">${esc(r.address)}</p>` : ''}

@@ -130,7 +130,7 @@ test('people: every admin route an editor may use is listed on purpose', () => {
   assert.deepEqual(Object.keys(editorRoutes()).sort(), [
     'GET /adapters', 'GET /all-resources', 'GET /export', 'GET /feedback', 'GET /health', 'GET /me', 'GET /notice', 'GET /resource-from-url',
     'GET /resources', 'GET /resources/export', 'GET /towns',
-    'POST /feedback/delete', 'POST /feedback/status', 'POST /my-password', 'POST /resource', 'POST /resource/checked', 'POST /resource/delete', 'POST /resource/order', 'POST /resources/import',
+    'POST /feedback/delete', 'POST /feedback/status', 'POST /my-password', 'POST /resource', 'POST /resource/checked', 'POST /resource/delete', 'POST /resource/logo', 'POST /resource/order', 'POST /resources/import',
     'POST /source', 'POST /source/cdot-auto', 'POST /source/delete', 'POST /source/from-claude', 'POST /source/move', 'POST /source/nearby-routes',
     'POST /source/run', 'POST /source/test', 'POST /source/toggle', 'POST /town',
   ].sort());

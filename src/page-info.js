@@ -38,7 +38,7 @@ export function privateIp(ip) {
   return x === '::' || x === '::1' || /^f[cd]/.test(x) || /^fe[89ab]/.test(x) || x.startsWith('ff');
 }
 
-async function checkHost(href, lookup) {
+export async function checkHost(href, lookup) {
   const host = new URL(href).hostname.replace(/^\[|\]$/g, '');
   if (net.isIP(host)) { if (privateIp(host)) throw new Error('That address is not on the public web.'); return; }
   let addrs;
@@ -87,7 +87,7 @@ export const decode = (s) => String(s ?? '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+)
 const clean = (s) => decode(String(s ?? '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 const first = (...xs) => xs.map((x) => (Array.isArray(x) ? x[0] : x)).find((x) => x != null && String(typeof x === 'object' ? '' : x).trim() !== '');
 
-function attrs(tag) {
+export function attrs(tag) {
   const out = {};
   for (const m of tag.matchAll(/([\w:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g)) out[m[1].toLowerCase()] = decode(m[3] ?? m[4] ?? m[5] ?? '');
   return out;

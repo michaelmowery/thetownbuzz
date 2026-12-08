@@ -1444,6 +1444,69 @@ const siteOf = (t) => (t.url || `https://${t.hostnames?.[0] || `${t.id}.thetown.
 const DAY = 86400e3;
 const sponsorLabel = (state) => ({ active: 'sponsored', scheduled: 'sponsor starts later', ended: 'sponsor ended' }[state] || '');
 const sponsorPill = (r) => (r.sponsorState ? h('span', { class: `pill ${r.sponsorState === 'active' ? 'sponsor' : 'draft'}` }, sponsorLabel(r.sponsorState)) : null);
+// Business logos (logos.js): the listing's own logo, or its first letter on a color
+// the way the public site shows it.
+const MARK_COLORS = ['#2f4a3a', '#a5432a', '#b0701c', '#3d5a80', '#6b4c7a', '#2b7a78', '#6e7330', '#8c3b55'];
+function logoMark(r, size = 28) {
+  const box = h('span', { class: 'res-mark' });
+  // Set through CSSOM: the page's CSP blocks style="" attributes.
+  Object.assign(box.style, { width: `${size}px`, height: `${size}px`, borderRadius: `${Math.round(size / 4)}px` });
+  if (r.logo) box.append(h('img', { src: r.logo, alt: '', loading: 'lazy' }));
+  else {
+    let n = 0;
+    for (const c of String(r.name || '')) n = (n * 31 + c.codePointAt(0)) >>> 0;
+    const letter = (String(r.name || '').replace(/^(the|la|el|le)\s+/i, '').match(/[\p{L}\p{N}]/u)?.[0] || '•').toUpperCase();
+    box.classList.add('letter');
+    box.style.background = MARK_COLORS[n % 8];
+    box.style.fontSize = `${Math.round(size * 0.43)}px`;
+    box.append(letter);
+  }
+  return box;
+}
+const LOGO_STATUS = {
+  ok: 'Found on their website.', manual: 'Uploaded here.', off: 'Turned off: shows the first letter.',
+  none: 'No usable logo on their website.', blocked: 'Their website blocks our server.', error: "Couldn't reach their website.",
+  shared: "Their site uses its web host's default icon, so it shows the first letter.",
+};
+
+/** The Logo card on a business listing's edit page. */
+function logoCard(t, r, isBiz) {
+  const box = h('div', { class: 'card logo-card' });
+  const err = h('p', { class: 'error', role: 'alert' });
+  const draw = () => {
+    const status = r.logoStatus ? (r.logoNote || LOGO_STATUS[r.logoStatus] || '') : (r.website ? 'Not looked up yet. It happens within a few minutes of saving.' : 'Add a website and the logo is looked up from it.');
+    const busy = (b) => { for (const x of box.querySelectorAll('button')) x.disabled = b; };
+    const act = async (action, extra = {}) => {
+      err.textContent = '';
+      busy(true);
+      try { ({ resource: r } = await api('/resource/logo', { town: t.id, id: r.id, action, ...extra })); draw(); } catch (e) { err.textContent = e.message; busy(false); }
+    };
+    const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml', hidden: true, onchange: () => {
+      const f = file.files[0];
+      if (!f) return;
+      if (f.size > 150 * 1024) { err.textContent = `That file is ${Math.round(f.size / 1024)} KB. Use one under 150 KB (a square about 256 pixels is plenty).`; return; }
+      const fr = new FileReader();
+      fr.onload = () => act('upload', { image: fr.result });
+      fr.readAsDataURL(f);
+    } });
+    const manual = r.logoStatus === 'manual' || r.logoStatus === 'off';
+    box.replaceChildren(
+      h('h2', {}, 'Logo'),
+      h('div', { class: 'logo-row' }, logoMark(r, 56),
+        h('div', {}, h('p', { class: 'muted small' }, status, r.logoChecked ? ` (${ago(r.logoChecked)})` : ''),
+          h('div', { class: 'row' },
+            r.website && !manual ? h('button', { type: 'button', class: 'small secondary', onclick: (e) => { e.target.textContent = 'Looking…'; act('refresh'); } }, 'Look again') : null,
+            h('button', { type: 'button', class: 'small secondary', onclick: () => file.click() }, 'Upload a logo'),
+            r.logoStatus !== 'off' ? h('button', { type: 'button', class: 'small secondary', onclick: () => act('off') }, 'Use the letter') : null,
+            manual && r.website ? h('button', { type: 'button', class: 'small secondary', onclick: (e) => { e.target.textContent = 'Looking…'; act('auto'); } }, 'Back to automatic') : null),
+          h('p', { class: 'muted small' }, 'Shown small and square next to the name on Food & drink, Shops and Lodging. Uploads: PNG, JPG, WebP or SVG, under 150 KB, at least 64 pixels.'))),
+      file, err);
+  };
+  draw();
+  box.hidden = !isBiz;
+  return box;
+}
+
 async function resourcesPage(townId) {
   const d = await api(`/resources?town=${encodeURIComponent(townId)}`);
   const t = d.town;
@@ -1463,7 +1526,7 @@ async function resourcesPage(townId) {
   }
 
   const row = (r, i, list) => h('tr', { class: r.hidden ? 'muted' : null },
-    h('td', {}, h('a', { href: `#resource/${t.id}/${r.id}` }, r.name),
+    h('td', {}, d.categories.find((c) => c.id === r.category)?.group === 'business' ? logoMark(r, 22) : null, h('a', { href: `#resource/${t.id}/${r.id}` }, r.name),
       r.emergency && r.category !== 'emergency' ? h('span', { class: 'pill live' }, 'emergency box') : null,
       r.hidden ? h('span', { class: 'pill draft' }, 'hidden') : null,
       sponsorPill(r),
@@ -1542,7 +1605,9 @@ async function resourcePage(townId, id, category = '') {
   );
   const catSelect = f.querySelector('select[name=category]');
   const syncSponsor = () => { sponsorBox.hidden = !isBiz(catSelect.value); };
+  const logoBox = r ? logoCard(t, r, isBiz(v.category)) : null;
   catSelect.addEventListener('change', syncSponsor);
+  if (logoBox) catSelect.addEventListener('change', () => { logoBox.hidden = !isBiz(catSelect.value); });
   syncSponsor();
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1567,6 +1632,7 @@ async function resourcePage(townId, id, category = '') {
     r ? null : aiFillCard({ what: 'place', placeholder: 'https://www.example.com', start: pre?.ai ? pre.url : '',
       prompt: (u) => resourcePrompt(u, t, d.categories, catSelect.value), apply: (j, u) => applyResource(j, u, f, d.categories) }),
     h('div', { class: 'card' }, f),
+    logoBox,
   ].filter(Boolean));
 }
 
@@ -1874,7 +1940,7 @@ async function allResourcesPage() {
       rows.length ? h('div', { class: 'card table-wrap' }, h('table', {},
         h('thead', {}, h('tr', {}, h('th', {}, 'Resource'), f.town ? null : h('th', {}, 'Town'), h('th', { class: 'hide-sm' }, 'Category'), h('th', { class: 'hide-sm' }, 'Contact'), h('th', {}, 'Checked'))),
         h('tbody', {}, ...rows.map((r) => h('tr', { class: r.hidden ? 'muted' : null },
-          h('td', {}, h('a', { href: `#resource/${r.townId}/${r.id}` }, r.name),
+          h('td', {}, d.categories.find((c) => c.id === r.category)?.group === 'business' ? logoMark(r, 22) : null, h('a', { href: `#resource/${r.townId}/${r.id}` }, r.name),
             r.emergency && r.category !== 'emergency' ? h('span', { class: 'pill live' }, 'emergency box') : null,
             r.hidden ? h('span', { class: 'pill draft' }, 'hidden') : null,
             sponsorPill(r),

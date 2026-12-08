@@ -21,7 +21,7 @@ export const ADMIN_HOSTS = new Set(['admin.thetown.buzz', 'admin.localhost']);
 export function adminHostRedirect(pathname) {
   if (/^\/admin(\.html|\.js|\.css|\/.*)?$/.test(pathname)) return null;
   if (pathname.startsWith('/api/admin/') || pathname === '/api/tls-ask' || pathname === '/api/version' || pathname === '/healthz' || pathname === '/robots.txt') return null;
-  if (/^\/(icons|fonts)\//.test(pathname)) return null;
+  if (/^\/(icons|fonts|logo)\//.test(pathname)) return null; // logo: resource logos shown in the admin
   return '/admin';
 }
 
