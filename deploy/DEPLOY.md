@@ -48,26 +48,25 @@ cd /opt/telluride-buzz && git pull && docker compose up -d --build
 - Send a test notification to every subscribed device:
   `docker compose exec buzz node --experimental-sqlite --no-warnings src/push-test.js "Test" "Hello from Buzz"`
 
-## Daily Buzz email (Postmark)
+## Daily Buzz email (Resend)
 
-The morning email per town (src/newsletter.js). Until `POSTMARK_SERVER_TOKEN` is set,
-emails only go to the log. In Postmark: one server, its default transactional stream
-`outbound` (confirm links) and a Broadcasts stream named `broadcast` (the daily email).
-Verify the thetown.buzz domain (DKIM TXT + Return-Path CNAME at Porkbun).
+The morning email per town (src/newsletter.js), sent through Resend (team
+"mountmtechnologies"). Until `RESEND_API_KEY` is set, emails only go to the log and the
+sign-up box stays hidden. The sending domain is `mail.thetown.buzz` (verified in Resend,
+us-east-1, tracking off); its DNS records are at Porkbun in the thetown.buzz zone.
 
 Add to `/opt/telluride-buzz/.env`, then `docker compose up -d --force-recreate`:
 
 ```
-POSTMARK_SERVER_TOKEN=...          # Postmark: server > API Tokens
+RESEND_API_KEY=re_...              # Resend > API Keys: Sending access, domain mail.thetown.buzz
 EMAIL_POSTAL_ADDRESS=...           # mailing address printed in every daily email (required to send)
-POSTMARK_WEBHOOK_KEY=...           # any long random string, e.g. openssl rand -hex 24
-# optional: EMAIL_FROM (daily@thetown.buzz), EMAIL_REPLY_TO (feedback@thetown.buzz)
+RESEND_WEBHOOK_SECRET=whsec_...    # Resend > Webhooks > the endpoint below > Signing secret
+# optional: EMAIL_FROM (daily@mail.thetown.buzz), EMAIL_REPLY_TO (feedback@thetown.buzz)
 ```
 
-Webhook: in Postmark, add a webhook on the `broadcast` stream (Bounce, Spam Complaint,
-Subscription Change) pointing at
-`https://telluride.thetown.buzz/api/email/postmark?key=<POSTMARK_WEBHOOK_KEY>`.
-Per-town on/off, send time, preview and test sends: admin > Email.
+Webhook: in Resend > Webhooks, add `https://telluride.thetown.buzz/api/email/resend` with the
+events email.bounced, email.complained and email.suppressed. Per-town on/off, send time,
+preview and test sends: admin > Email. Free plan limit: 100 emails a day, 3,000 a month.
 
 ## Backups
 

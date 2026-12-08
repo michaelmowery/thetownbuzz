@@ -13,7 +13,7 @@ export const LEGAL = {
   state: 'Colorado',
   contactEmail: 'telluridebuzz@gmail.com',
   minAge: 13,
-  lastUpdated: 'December 3, 2026',
+  lastUpdated: 'December 8, 2026',
 };
 
 const L = LEGAL;
@@ -38,7 +38,7 @@ const privacy = `
 <p>People who help run town sites have accounts. For them we store a name, an email address, a hashed password (never the password itself), which towns they edit, and a sign-in cookie that keeps them signed in. Visitors never need an account.</p>
 <h3>The Daily Buzz email</h3>
 <p>If you sign up for the Daily Buzz, a morning email about one town, we store your email address, the town you chose, when you signed up and confirmed, and when we last emailed you. We first send one email asking you to confirm; nothing else is sent until you do, and unconfirmed sign-ups are deleted after 7 days. We use your address only to send the email you asked for. Every email has an unsubscribe link that works in one click; after you unsubscribe we keep a record that you did, so we never email you by mistake, and you can ask us to delete it. We don't track whether you open the email or which links you click.</p>
-<p>We send these emails through Postmark (ActiveCampaign, LLC), which receives your email address and the email's content in order to deliver it, and tells us if an address bounces or marks our email as spam so we can stop sending to it (<a href="https://postmarkapp.com/privacy-policy" target="_blank" rel="noopener">Postmark's privacy policy</a>).</p>
+<p>We send these emails through Resend, which receives your email address and the email's content in order to deliver it, and tells us if an address bounces or marks our email as spam so we can stop sending to it (<a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener">Resend's privacy policy</a>).</p>
 <h3>If we add accounts</h3>
 <p>We may later offer optional visitor accounts. If we do, we will update this policy before that starts.</p>
 
@@ -52,7 +52,7 @@ const privacy = `
 <p>When you follow a link to a source, a map or a business, you leave the Service and that site's own privacy policy applies.</p>
 
 <h2>How we use it, and who else gets it</h2>
-<p>We use the information above only to run, secure and improve the Service and to answer you. We do not sell it, rent it, or share it for advertising. We share it only with the companies that help us run the Service (our hosting provider and our email delivery service, Postmark), when the law requires it, or to protect the Service and its users. If the Service is ever sold or transferred, this policy will still apply to what we already hold.</p>
+<p>We use the information above only to run, secure and improve the Service and to answer you. We do not sell it, rent it, or share it for advertising. We share it only with the companies that help us run the Service (our hosting provider and our email delivery service, Resend), when the law requires it, or to protect the Service and its users. If the Service is ever sold or transferred, this policy will still apply to what we already hold.</p>
 <p>Sponsored listings are paid for by businesses, but sponsors get no information about you. We may tell a sponsor how many times their listing was viewed or tapped, never who tapped it.</p>
 
 <h2>Children</h2>

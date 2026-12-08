@@ -1,5 +1,5 @@
 // The Daily Buzz: a morning email per town (alerts, weather, roads, snow, today's
-// events, top stories, sunrise and sunset), sent through Postmark (src/postmark.js).
+// events, top stories, sunrise and sunset), sent through Resend (src/resend.js).
 //
 // - Sign-up is double opt-in: /api/email/subscribe saves a 'pending' row and emails a
 //   confirm link; nothing else is sent until it is used. Pending rows go after 7 days.
@@ -11,13 +11,14 @@
 // - Each town has an on/off switch and a send time (default 6:30 in its own time zone)
 //   on the admin's Email page. A town's email goes once per local day, within 3 hours
 //   of its send time (a server that was down all morning skips that day).
-// - Postmark's webhook (/api/email/postmark?key=...) turns off addresses that hard
-//   bounce, mark the email as spam, or unsubscribe with Postmark's own link.
+// - Resend's signed webhook (/api/email/resend) turns off addresses that hard bounce,
+//   mark the email as spam, or that Resend has suppressed.
 import crypto from 'node:crypto';
 import { createLimiter } from './feedback.js';
 import { localDate } from './sky.js';
 import { LEGAL } from './legal.js';
 import { TOWN_THEMES, townTheme, townUrl } from './brand.js';
+import { verifyWebhook } from './resend.js';
 
 export const DEFAULT_TIME = '06:30';
 export const SEND_WINDOW_MIN = 180;       // send no later than this after the send time
@@ -319,19 +320,22 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
     const sql = `UPDATE email_subs SET status = ?, ended_at = ? WHERE email = ? AND status IN ('active', 'pending')${townId ? ' AND town_id = ?' : ''}`;
     return Number(raw.prepare(sql).run(status, clock(), e, ...(townId ? [townId] : [])).changes);
   }
-  /** Postmark webhook: hard bounces, spam complaints and Postmark-link unsubscribes. */
-  function webhook(key, payload = {}) {
-    const want = String(env.POSTMARK_WEBHOOK_KEY || '');
-    if (!want || !same(want, key || '')) return { status: 403 };
-    const t = payload.RecordType;
-    const town = typeof payload.Metadata?.town === 'string' ? payload.Metadata.town : null;
+  /**
+   * Resend webhook (email.bounced, email.complained, email.suppressed). Takes the raw
+   * body and headers so the signature can be checked. Temporary bounces are ignored.
+   */
+  function webhook(headers = {}, rawBody = '') {
+    if (!verifyWebhook(String(env.RESEND_WEBHOOK_SECRET || ''), headers, rawBody, clock())) return { status: 401 };
+    let ev;
+    try { ev = JSON.parse(rawBody); } catch { return { status: 400 }; }
+    const to = Array.isArray(ev?.data?.to) ? ev.data.to : [ev?.data?.to].filter(Boolean);
+    let status = null;
+    if (ev.type === 'email.complained') status = 'complained';
+    else if (ev.type === 'email.suppressed') status = 'bounced';
+    else if (ev.type === 'email.bounced' && ev.data?.bounce?.type !== 'Temporary') status = 'bounced';
     let n = 0;
-    if (t === 'Bounce' && ['HardBounce', 'BadEmailAddress', 'ManuallyDeactivated', 'SpamNotification'].includes(payload.Type)) n = end(payload.Email, 'bounced');
-    else if (t === 'SpamComplaint') n = end(payload.Email, 'complained');
-    else if (t === 'SubscriptionChange' && payload.SuppressSending) {
-      n = end(payload.Recipient, payload.SuppressionReason === 'SpamComplaint' ? 'complained' : payload.SuppressionReason === 'HardBounce' ? 'bounced' : 'unsubscribed', payload.SuppressionReason === 'ManualSuppression' ? town : null);
-    }
-    if (n) log.info?.(`newsletter: ${t} turned off ${n} sign-up(s)`);
+    if (status) for (const addr of to) n += end(addr, status);
+    if (n) log.info?.(`newsletter: ${ev.type} turned off ${n} sign-up(s)`);
     return { status: 200 };
   }
 
@@ -366,7 +370,8 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
         headers: { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
       };
     });
-    const results = await sender.sendBatch(messages);
+    // Same town and day = same key, so a retry after a crash can't double-send through Resend.
+    const results = await sender.sendBatch(messages, { key: `daily:${town.id}:${day}` });
     let sent = 0, failed = 0;
     const errors = new Set();
     const n = clock();
@@ -374,8 +379,6 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
       if (x.ok) { sent++; raw.prepare('UPDATE email_subs SET last_sent = ? WHERE id = ?').run(n, subs[i].id); return; }
       failed++;
       errors.add(x.error);
-      // 406: Postmark won't send to this address any more (bounced, complained or unsubscribed there).
-      if (x.code === 406) raw.prepare("UPDATE email_subs SET status = 'bounced', ended_at = ? WHERE id = ?").run(n, subs[i].id);
     });
     record(town.id, 'daily', day, mail.subject, sent, failed, errors.size ? [...errors].slice(0, 3).join('; ') : null);
     log.info?.(`newsletter: ${town.id} daily sent to ${sent}${failed ? `, ${failed} failed` : ''}`);
@@ -437,7 +440,7 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
       from: sender.from,
       replyTo: String(env.EMAIL_REPLY_TO || 'feedback@thetown.buzz'),
       postalAddress: postalAddress(),
-      webhook: !!String(env.POSTMARK_WEBHOOK_KEY || ''),
+      webhook: !!String(env.RESEND_WEBHOOK_SECRET || ''),
       towns: getTowns().map((t) => {
         const s = settingsFor(t.id);
         return { id: t.id, name: t.name, state: t.state || '', status: t.status, url: townUrl(t), tz: t.timezone || 'America/Denver',
