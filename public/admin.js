@@ -50,6 +50,7 @@ async function getAdapters() {
 // ME: who is signed in ({ kind: owner|person, role: admin|editor, name, email, towns }).
 // Editors only see their towns; the server enforces it, this just hides what they can't use.
 let ME = null;
+let AI_ON = false; // the server reads Quick add pastes with Claude (ANTHROPIC_API_KEY set)
 const isAdmin = () => ME?.role === 'admin';
 function showLogin() {
   $('#login').hidden = false;
@@ -134,7 +135,8 @@ async function currentTown(wanted) {
 }
 const TOWN_TABS = [['feeds', 'Feeds', (id) => `#feeds?town=${encodeURIComponent(id)}`],
   ['resources', 'Resources', (id) => `#all-resources?town=${encodeURIComponent(id)}`],
-  ['settings', 'Settings', (id) => `#town/${encodeURIComponent(id)}`]];
+  ['settings', 'Settings', (id) => `#town/${encodeURIComponent(id)}`],
+  ['add', '+ Quick add', (id) => `#add/${encodeURIComponent(id)}`]];
 
 function townPicker(towns, current, onPick) {
   // Grouped by state (A-Z, towns A-Z in each), with a search box, like the site's picker.
@@ -212,6 +214,7 @@ async function route() {
   try {
     const meRes = await api('/me');
     ME = meRes.me;
+    AI_ON = !!meRes.ai;
     setFeedbackCount(meRes.feedbackNew);
   } catch { return; }
   $('#login').hidden = true;
@@ -253,6 +256,7 @@ async function route() {
     } else if (page === 'resources') { location.replace(`#all-resources?town=${encodeURIComponent(a)}`); return; }
     else if (page === 'resource') { town = a; tab = 'resources'; await resourcePage(a, b); }
     else if (page === 'new-resource') { town = a; tab = 'resources'; await resourcePage(a, null, b); }
+    else if (page === 'add') { town = await currentTown(a); tab = 'add'; await quickAddPage(town, b === 'place' ? 'resource' : 'event'); }
     else location.hash = 'feeds';
     if (town) {
       store.set(TOWN_KEY, town);
@@ -453,7 +457,7 @@ async function healthPage(refresh = false) {
     const towns = healthData.towns.map((t) => ({ id: t.id, name: `${t.name}${t.state ? `, ${t.state}` : ''}` }));
     if (filters.town && !towns.some((t) => t.id === filters.town)) filters.town = '';
     view.replaceChildren(
-      h('div', { class: 'row spread' }, h('h2', {}, 'Feeds'), h('span', {}, filters.town ? h('a', { class: 'button small', href: `#new-source/${filters.town}` }, 'Add a source') : null, ' ', h('span', { class: 'muted small', id: 'health-updated' }))),
+      h('div', { class: 'row spread' }, h('h2', {}, 'Feeds'), h('span', {}, filters.town ? h('a', { class: 'button small', href: `#add/${filters.town}` }, '+ Add an event') : null, ' ', filters.town ? h('a', { class: 'button small secondary', href: `#new-source/${filters.town}` }, 'Add a source') : null, ' ', h('span', { class: 'muted small', id: 'health-updated' }))),
       filterBar(filters, { towns: null, feeds: feedList(all, healthData.feeds || {}), feedNames: healthData.feeds || {} }, () => { saveFilters(); renderHealth(); }),
       h('div', { id: 'health-results' }),
       filters.town ? aiFeedsCard(filters.town) : '',
@@ -1974,7 +1978,8 @@ async function allResourcesPage() {
   view.replaceChildren(
     h('div', { class: 'row spread' }, h('h2', {}, 'Resources'),
       h('span', {},
-        h('a', { class: 'button', href: `#new-resource/${f.town}/${f.cat || 'emergency'}` }, 'Add resource'), ' ',
+        h('a', { class: 'button', href: `#add/${f.town}/place` }, '+ Quick add'), ' ',
+        h('a', { class: 'button secondary', href: `#new-resource/${f.town}/${f.cat || 'emergency'}` }, 'Add resource'), ' ',
         h('a', { class: 'button secondary', href: `/api/admin/resources/export?town=${encodeURIComponent(f.town)}` }, 'Export CSV'))),
     h('p', { class: 'muted' }, `What shows on ${townName.get(f.town)}'s Essentials, Food & drink, Shops and Lodging tabs. Entries not checked in ${d.staleDays} days show in red. `,
       h('a', { href: '/api/admin/resources/export', class: 'small' }, 'Export every town as one CSV')),
@@ -2249,4 +2254,204 @@ async function emailPage(query = '') {
     h('h1', {}, 'Daily Buzz email'),
     h('p', { class: 'muted' }, 'A morning email per town with alerts, weather, roads, snow, today’s events and top stories. People sign up on the town’s site and confirm by email.'),
     status, townsCard, sends, subs);
+}
+
+// ---------- Quick add ----------
+// Paste a social post, flyer text or email; the server fills an event (or a place /
+// business) in, you check the fields and the preview, then add it. For admins and
+// editors. Events are "One event (added by hand)" sources; places are resources.
+const QUICK_EVENT_FIELDS = ['title', 'date', 'time', 'place', 'details', 'link', 'postedBy'];
+const QUICK_RES_FIELDS = ['name', 'category', 'phone', 'phone2', 'website', 'address', 'hours', 'tags', 'note'];
+
+function quickPrompt(kind, text, t, categories) {
+  const where = townLabel(t);
+  const today = new Date().toLocaleDateString('en-CA');
+  return kind === 'event'
+    ? `Below is a post about an event in ${where}. Today is ${today}. Pull out the event and answer with ONLY one JSON code block (\`\`\`json ... \`\`\`) in exactly this shape:
+
+{
+  "title": "Short event name as people say it, no emoji or date",
+  "date": "YYYY-MM-DD (a date with no year is the next one on or after today)",
+  "time": "Start or range like 6 pm or 6-8 pm; dusk if it says dusk or sunset; empty for all day",
+  "place": "Venue and/or street address",
+  "details": "One or two short plain sentences: what happens and anything people need (free parking, tickets, discounts)",
+  "link": "A web address from the post for tickets or more info, else empty",
+  "postedBy": "Who posted or organizes it, if the post says",
+  "notes": "Anything unclear"
+}
+
+Use only what the post says: leave a value empty rather than guess.
+
+The post:
+"""
+${text}
+"""`
+    : `Below is text about a place or local business in ${where}, for a local info site's listings (tap-to-call and map links). Answer with ONLY one JSON code block (\`\`\`json ... \`\`\`) in exactly this shape:
+
+{
+  "name": "Name as the place writes it",
+  "category": "one of: ${categories.map((c) => c.id).join(', ')}",
+  "phone": "Main phone", "phone2": "Optional second line",
+  "website": "https:// address", "address": "Street address with town, state and ZIP",
+  "hours": "Short hours, like Daily 8 a.m. to 6 p.m.",
+  "tags": "For a business: short descriptor like Mexican · $$",
+  "note": "One or two short sentences a local would want",
+  "notes": "Anything unclear"
+}
+
+Use only what the text says: leave a value empty rather than guess.
+
+The text:
+"""
+${text}
+"""`;
+}
+
+/** "Wed, Dec 9 · 4:50 pm" for the event preview. */
+function quickWhen(date, time) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return 'No date yet';
+  const d = new Date(`${date}T12:00:00`);
+  const day = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  return `${day} · ${String(time || '').trim() || 'All day'}`;
+}
+
+async function quickAddPage(townId, kind = 'event') {
+  const t = (await adminTowns()).find((x) => x.id === townId);
+  if (!t) throw new Error('Pick a town first.');
+  const res = kind === 'resource' ? await api(`/resources?town=${encodeURIComponent(townId)}`) : null;
+  const categories = res?.categories || [];
+  const err = h('p', { class: 'error', role: 'alert' });
+  const status = h('p', { class: 'small', role: 'status' });
+  const done = h('div');
+  const paste = h('textarea', { class: 'paste', rows: 8, placeholder: kind === 'event'
+    ? 'Paste a Facebook or Instagram post, a flyer\'s text or an email about the event.'
+    : 'Paste a business\'s details: its name, phone, address, hours, web address (from its site, Google Maps or a post).', 'aria-label': 'Pasted text' });
+  const input = (name, attrs = {}) => h('input', { name, ...attrs });
+  const f = kind === 'event'
+    ? h('form', { class: 'quick-form' },
+      field('Title', input('title', { required: true, maxlength: 120, placeholder: 'Noel Night' }), 'Shown as the post\'s headline.'),
+      h('div', { class: 'grid2' },
+        field('Date', input('date', { type: 'date', required: true })),
+        field('Time', input('time', { maxlength: 40, placeholder: '6-8 pm' }), 'Start, or start and end. Empty = all day.'),
+        field('Place', input('place', { maxlength: 120, placeholder: 'Sheridan Opera House, 110 N Oak St' })),
+        field('Shown as from', input('postedBy', { maxlength: 80, placeholder: 'Community events' }), 'Who posted it. Optional.')),
+      field('Details', h('textarea', { name: 'details', class: 'paste', rows: 3, maxlength: 400, placeholder: 'One or two lines under the title.' })),
+      field('Link', input('link', { type: 'url', maxlength: 300, placeholder: 'https://… (tickets or more info)' }), 'Optional.'))
+    : h('form', { class: 'quick-form' },
+      h('div', { class: 'grid2' },
+        field('Name', input('name', { required: true, maxlength: 120 })),
+        field('Category', h('select', { name: 'category' }, ...categories.map((c) => h('option', { value: c.id }, c.label)))),
+        field('Phone', input('phone', { type: 'tel', maxlength: 40 })),
+        field('Second phone', input('phone2', { type: 'tel', maxlength: 40 }), 'Optional.'),
+        field('Website', input('website', { maxlength: 300 })),
+        field('Address', input('address', { maxlength: 200 })),
+        field('Hours', input('hours', { maxlength: 200 })),
+        field('Tags', input('tags', { maxlength: 80, placeholder: 'Mexican · $$' }), 'For a business: cuisine, price, what they sell.')),
+      field('Note', h('textarea', { name: 'note', class: 'paste', rows: 2, maxlength: 400 })),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'checked', checked: true }), ' I checked this is right today'));
+  if (kind === 'resource') f.elements.category.value = 'food';
+  const preview = h('div', { class: 'quick-preview', 'aria-live': 'polite' });
+  function drawPreview() {
+    const v = Object.fromEntries(new FormData(f));
+    preview.replaceChildren(...(kind === 'event'
+      ? [h('p', { class: 'quick-kicker' }, `Event · ${quickWhen(v.date, v.time)}`),
+        h('p', { class: 'quick-title' }, v.title || 'Event title'),
+        h('p', { class: 'quick-sum' }, [v.place, v.details].map((x) => String(x || '').trim()).filter(Boolean).join(' · ') || 'Place and details show here.'),
+        h('p', { class: 'muted small' }, v.postedBy || 'Community events')]
+      : [h('p', { class: 'quick-kicker' }, categories.find((c) => c.id === v.category)?.label || ''),
+        h('p', { class: 'quick-title' }, v.name || 'Name'),
+        v.tags ? h('p', { class: 'muted small' }, v.tags) : null,
+        h('p', { class: 'quick-sum' }, [v.phone, v.address, v.hours].filter(Boolean).join(' · ') || 'Phone, address and hours show here.'),
+        v.note ? h('p', { class: 'small' }, v.note) : null].filter(Boolean)));
+  }
+  f.addEventListener('input', drawPreview);
+  f.addEventListener('change', drawPreview);
+  function fill(fields) {
+    for (const k of kind === 'event' ? QUICK_EVENT_FIELDS : QUICK_RES_FIELDS) {
+      const el = f.elements[k];
+      const val = String(fields?.[k] ?? '').trim();
+      if (!el || !val) continue;
+      if (el.tagName === 'SELECT' && ![...el.options].some((o) => o.value === val)) continue;
+      el.value = val;
+    }
+    drawPreview();
+  }
+  async function read(e) {
+    const b = e.currentTarget;
+    err.textContent = ''; status.textContent = '';
+    if (!paste.value.trim()) { err.textContent = 'Paste the post or text first.'; paste.focus(); return; }
+    b.disabled = true; b.textContent = AI_ON ? 'Reading with AI…' : 'Reading…';
+    try {
+      const r = await api('/quick-parse', { town: t.id, kind, text: paste.value, category: kind === 'resource' ? f.elements.category.value : '' });
+      f.reset();
+      fill(r.fields);
+      const missing = (kind === 'event' ? ['title', 'date'] : ['name']).filter((k) => !f.elements[k].value);
+      status.className = `small ${missing.length ? 'error' : 'ok-msg'}`;
+      status.textContent = `${r.by === 'ai' ? 'Filled in by AI' : 'Filled in'}. ${missing.length ? `Couldn't find the ${missing.join(' or ')}: type it below.` : 'Check each field and the preview, then add it.'}${r.notes ? ` Note: ${r.notes}` : ''}${r.aiError ? ' (The AI didn\'t answer, so the basic reader filled this in.)' : ''}`;
+      (missing.length ? f.elements[missing[0]] : f.querySelector('button[type=submit]'))?.focus();
+    } catch (x) { err.textContent = x.message; } finally { b.disabled = false; b.textContent = 'Fill in'; }
+  }
+  const saveErr = h('p', { class: 'error', role: 'alert' });
+  f.append(h('div', { class: 'row form-actions' }, h('button', { type: 'submit' }, kind === 'event' ? 'Add to the feed' : 'Add listing'),
+    h('a', { href: kind === 'event' ? `#new-source/${encodeURIComponent(t.id)}` : `#new-resource/${encodeURIComponent(t.id)}/food`, class: 'small' }, 'Full form'), saveErr));
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    saveErr.textContent = '';
+    const v = Object.fromEntries(new FormData(f));
+    const btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      let msg, edit;
+      if (kind === 'event') {
+        const settings = {};
+        for (const k of ['date', 'time', 'place', 'details', 'link', 'postedBy']) settings[k] = String(v[k] || '').trim();
+        const r = await api('/source', { create: true, town: t.id, source: { adapter: 'event', label: String(v.title).trim(), settings } });
+        await api('/source/run', { town: t.id, key: r.source.key }).catch(() => {});
+        msg = `Added "${r.source.label}" (${quickWhen(settings.date, settings.time)}). It's on the feed now and drops off after it ends.`;
+        edit = `#source/${encodeURIComponent(t.id)}/${encodeURIComponent(r.source.key)}`;
+      } else {
+        const resource = {};
+        for (const k of QUICK_RES_FIELDS) resource[k] = String(v[k] || '').trim();
+        const r = await api('/resource', { town: t.id, resource, checked: v.checked === 'on' });
+        msg = `Added "${r.resource.name}" to ${categories.find((c) => c.id === r.resource.category)?.label || 'listings'}.`;
+        edit = `#resource/${encodeURIComponent(t.id)}/${r.resource.id}`;
+      }
+      f.reset(); paste.value = ''; status.textContent = ''; drawPreview();
+      done.replaceChildren(h('div', { class: 'card quick-done', role: 'status' }, h('p', { class: 'ok-msg' }, h('strong', {}, msg)),
+        h('div', { class: 'row' }, h('a', { href: townUrlOf(t), target: '_blank', rel: 'noopener' }, 'View site ↗'), h('a', { href: edit }, 'Edit it'),
+          h('span', { class: 'muted small' }, 'Or paste the next one below.'))));
+      window.scrollTo(0, 0);
+      paste.focus();
+    } catch (x) { saveErr.textContent = x.message; } finally { btn.disabled = false; }
+  });
+
+  // No AI key on the server: an assistant can still read the paste (copy prompt, paste answer).
+  const assistant = AI_ON ? null : aiCard({
+    title: 'Or let an AI assistant read it', collapsible: true, summary: 'Copy a prompt with your paste, bring the answer back.',
+    prompt: () => (paste.value.trim() ? quickPrompt(kind, paste.value.trim(), t, categories) : ''), notReady: 'Paste the post in the box above first.',
+    action: 'Fill in',
+    onAnswer: async (text, out) => {
+      let j;
+      try { j = parseAiJson(text); } catch { throw new Error(BAD_JSON); }
+      f.reset(); fill(j);
+      out.replaceChildren(h('p', { class: 'ok-msg' }, 'Filled in below. Check it, then add it.'));
+    },
+  });
+
+  const kindTab = (k, label) => h('a', { href: `#add/${encodeURIComponent(t.id)}${k === 'resource' ? '/place' : ''}`, class: 'seg-opt', 'aria-current': kind === k ? 'page' : null }, label);
+  view.replaceChildren(...[
+    h('div', { class: 'row spread' }, h('h1', {}, `Quick add to ${t.name}`),
+      h('nav', { class: 'seg', 'aria-label': 'What to add' }, kindTab('event', 'Event'), kindTab('resource', 'Place or business'))),
+    done,
+    h('div', { class: 'card' },
+      h('label', {}, kind === 'event' ? 'Paste the post' : 'Paste the details',
+        h('span', { class: 'help' }, kind === 'event' ? 'Copy the whole post (Facebook: … menu > Copy text, or select it) and paste it here.' : 'Anything with the name, phone, address and hours.'), paste),
+      h('div', { class: 'row form-actions' }, h('button', { type: 'button', onclick: read }, 'Fill in'),
+        h('span', { class: 'muted small' }, AI_ON ? 'Read by AI.' : kind === 'event' ? 'Picks out the date, time, place and links.' : 'Picks out the name, phone, address, hours and website.')),
+      err, status),
+    assistant,
+    h('div', { class: 'quick-grid' }, h('div', { class: 'card' }, f), h('div', { class: 'card quick-side' }, h('h2', {}, 'Preview'), preview)),
+  ].filter(Boolean));
+  drawPreview();
+  paste.focus();
 }

@@ -274,3 +274,21 @@ input.locked:not(:placeholder-shown) { color: var(--ink) !important; opacity: 1;
 .setup-copy { margin-top: .75rem; }
 .setup-copy > summary { cursor: pointer; color: var(--muted, #5b6770); }
 .setup-copy[open] > summary { margin-bottom: .5rem; }
+
+/* Quick add: paste a post, check the fields and preview, add it. */
+textarea.paste { font: inherit; font-size: .95rem; }
+.seg { display: inline-flex; border: 1px solid var(--brand); border-radius: 999px; overflow: hidden; }
+.seg-opt { padding: .35rem .9rem; font-weight: 600; font-size: .9rem; color: var(--brand); text-decoration: none; }
+.seg-opt[aria-current] { background: var(--brand); color: var(--brand-ink); }
+.quick-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 0 1rem; align-items: start; }
+.quick-grid > .card { margin-bottom: 1rem; }
+.quick-side { position: sticky; top: 1rem; }
+.quick-side h2 { margin-top: 0; }
+.quick-preview { border: 1px solid var(--line); border-radius: var(--radius); padding: .75rem .9rem; background: var(--bg); }
+.quick-preview p { margin: 0 0 .3rem; }
+.quick-kicker { font-size: .75rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--amber); }
+.quick-title { font-weight: 700; font-size: 1.05rem; }
+.quick-sum { color: var(--ink); }
+.quick-done { border-color: var(--green); }
+.town-tab[href^="#add/"] { color: var(--brand); }
+@media (max-width: 760px) { .quick-grid { grid-template-columns: 1fr; } .quick-side { position: static; } }
