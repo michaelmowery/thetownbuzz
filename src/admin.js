@@ -706,6 +706,10 @@ export function serverSettings(env = {}, info = {}) {
       shown('Mailing address', 'EMAIL_POSTAL_ADDRESS', '', 'Printed in every daily email (US law). Daily emails don\u2019t go out without it.'),
       secret('Webhook signing secret', 'RESEND_WEBHOOK_SECRET', 'From Resend > Webhooks (starts with whsec_). Lets Resend tell us about bounces and spam complaints.'),
     ] },
+    { title: 'Visitor sign-in', items: [
+      fact('Sign-in', info.accountsOpen ? 'On' : 'Off', info.accountsOpen ? 'Visitors can sign in from Settings (the gear) with a code emailed through Resend.' : 'Turns on once RESEND_API_KEY is set.'),
+      fact('Visitor accounts', info.visitorAccounts ?? ''),
+    ] },
     { title: 'Push alerts', items: [
       fact('Push alerts', info.push ? 'On' : 'Off'),
       fact('Phones and browsers signed up', info.pushSubscribers ?? ''),

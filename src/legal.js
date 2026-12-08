@@ -20,7 +20,7 @@ const L = LEGAL;
 const mail = `<a href="mailto:${L.contactEmail}">${L.contactEmail}</a>`;
 
 const privacy = `
-<p class="lede">thetown.buzz is built to work without knowing who you are. There are no accounts for visitors, no ads, no tracking cookies, and we do not sell or share personal information. If you sign up for our daily email, we keep your email address for that and nothing else.</p>
+<p class="lede">thetown.buzz is built to work without knowing who you are. Accounts are optional, there are no ads and no tracking cookies, and we do not sell or share personal information. If you sign in or sign up for our daily email, we keep your email address for that and nothing else.</p>
 <p>This policy explains what little we do collect on thetown.buzz and every town site on it (for example telluride.thetown.buzz and telluride.buzz), together "the Service". The Service is run by ${L.operator} ("we", "us").</p>
 
 <h2>What we collect</h2>
@@ -29,18 +29,24 @@ const privacy = `
 <h3>Server logs</h3>
 <p>Like any website, our server sees your IP address, browser type and the page you asked for. We keep these logs for a short time to keep the Service running and secure (for example, to stop abuse), and then delete them.</p>
 <h3>Settings on your device</h3>
-<p>Your preferences (color theme, hidden tiles, your chosen town, places you picked to compare) are saved in your own browser's storage and never leave your device. Towns you pin are kept in one small cookie on thetown.buzz so every town site shows the same pins. It holds only town names; your browser sends it with each page request, and we don't use it to track you. Clearing your browser's site data removes all of these.</p>
+<p>Your preferences (color theme, hidden tiles, your chosen town, places you picked to compare, listings you hearted) are saved in your own browser's storage. Unless you sign in (below), they never leave your device. Towns you pin are kept in one small cookie on thetown.buzz so every town site shows the same pins. It holds only town names; your browser sends it with each page request, and we don't use it to track you. Clearing your browser's site data removes all of these.</p>
 <h3>Alerts on your phone</h3>
 <p>If you turn on alerts, your browser gives us an anonymous delivery address from its push service (Apple, Google or Mozilla, depending on your browser) and we store it with the town you chose. It does not include your name, email or phone number. Turn alerts off, or remove the site's notification permission, and we delete it. We also delete addresses that stop working.</p>
 <h3>Feedback and suggestions</h3>
 <p>The Feedback, Report a problem and Suggest buttons open our own form. We keep what you send (and your name and email, only if you choose to give them), which site you sent it from and the page you came from, on our own server. If you email us instead, we receive your email address and message. We use these only to answer you and to improve the Service, and we delete messages once we no longer need them.</p>
 <h3>Editor and admin accounts</h3>
-<p>People who help run town sites have accounts. For them we store a name, an email address, a hashed password (never the password itself), which towns they edit, and a sign-in cookie that keeps them signed in. Visitors never need an account.</p>
+<p>People who help run town sites have accounts. For them we store a name, an email address, a hashed password (never the password itself), which towns they edit, and a sign-in cookie that keeps them signed in.</p>
 <h3>The Daily Buzz email</h3>
 <p>If you sign up for the Daily Buzz, a morning email about one town, we store your email address, the town you chose, when you signed up and confirmed, and when we last emailed you. We first send one email asking you to confirm; nothing else is sent until you do, and unconfirmed sign-ups are deleted after 7 days. We use your address only to send the email you asked for. Every email has an unsubscribe link that works in one click; after you unsubscribe we keep a record that you did, so we never email you by mistake, and you can ask us to delete it. We don't track whether you open the email or which links you click.</p>
-<p>We send these emails through Resend, which receives your email address and the email's content in order to deliver it, and tells us if an address bounces or marks our email as spam so we can stop sending to it (<a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener">Resend's privacy policy</a>).</p>
-<h3>If we add accounts</h3>
-<p>We may later offer optional visitor accounts. If we do, we will update this policy before that starts.</p>
+<p>We send these emails, and sign-in emails, through Resend, which receives your email address and the email's content in order to deliver it, and tells us if an address bounces or marks our email as spam so we can stop sending to it (<a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener">Resend's privacy policy</a>).</p>
+<h3>Your account (optional)</h3>
+<p>You can use every part of the Service without an account. If you choose to sign in (Settings, the gear icon), it is so your settings follow you to your other phones and computers. For that we store:</p>
+<ul>
+  <li><strong>Your email address</strong>, when you created the account and when you last signed in. There is no password: each sign-in sends a one-time code and link to your email, through Resend (below). We keep a record of each sign-in email for a day, to stop abuse, and only a scrambled (hashed) copy of the code.</li>
+  <li><strong>Your settings</strong>: hearted listings, pinned towns, color picks, hidden tiles and the towns you compare, with when each last changed.</li>
+  <li><strong>Your signed-in devices</strong>: a cookie that keeps you signed in for 60 days (stored by us only as a hash), and a short label for each device, like "iPhone · Safari", with when it was last used, so you can see where you are signed in.</li>
+</ul>
+<p>We use this only to sign you in and keep your settings in step across your devices. We don't use it to track what you read, and we don't send you email you didn't ask for. In Settings you can download everything we hold about your account, sign out on every device, or delete your account; deleting removes your account, settings and sign-ins right away (copies in our backups are deleted as those backups age out). Signing up for the Daily Buzz is separate from your account: unsubscribe from the email itself.</p>
 
 <h2>Other services your browser talks to</h2>
 <p>Some parts of the page are loaded straight from other companies, so they see your IP address and browser type when you visit:</p>
@@ -64,11 +70,12 @@ const privacy = `
   <li>Turn alerts off in Settings, or in your browser's site settings.</li>
   <li>Unsubscribe from the Daily Buzz with the link at the bottom of any email.</li>
   <li>Clear your browser's site data to remove your saved preferences.</li>
+  <li>If you have an account: download your data, sign out everywhere, or delete it, in Settings.</li>
   <li>Email ${mail} to ask what we hold about you, to correct it, or to delete it. We will answer within 30 days. Depending on where you live (for example Colorado, California or the EU), you may have further rights under local law; we will honor them.</li>
 </ul>
 
 <h2>Security and where data is kept</h2>
-<p>The Service runs on servers we rent from Hetzner. Pages are served over encrypted connections (HTTPS), admin passwords are stored only as hashes, and access to the servers is limited to us. No system is perfectly secure, but we keep as little as possible so there is little to lose. If you use the Service from outside the United States, your information is handled in the United States and wherever our providers run their servers.</p>
+<p>The Service runs on servers we rent from Hetzner. Pages are served over encrypted connections (HTTPS), admin passwords and sign-in codes and cookies are stored only as hashes, and access to the servers is limited to us. No system is perfectly secure, but we keep as little as possible so there is little to lose. If you use the Service from outside the United States, your information is handled in the United States and wherever our providers run their servers.</p>
 
 <h2>Changes</h2>
 <p>If we change this policy, we will post the new version here and change the date at the top. If a change affects what we collect, we will say so on the site before it takes effect.</p>

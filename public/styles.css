@@ -1262,3 +1262,16 @@ main.daily form[method=post] .push-btn { padding: 11px 20px; font-size: 15px; }
 .wx-check-days tbody th { width: auto; white-space: nowrap; }
 .wx-check-days .wx-dot-v { display: inline-block; vertical-align: middle; margin: 0 0 0 2px; }
 .wx-check-days td { white-space: nowrap; padding-left: 2px; padding-right: 2px; }
+
+/* Your account (Settings): sign-in form and signed-in state (app.js, account.js). */
+.acct-form { margin: 4px 0 6px; }
+.acct-form input { font-size: 16px; } /* 16px keeps iPhone from zooming in */
+#acct-code { letter-spacing: 4px; font-variant-numeric: tabular-nums; flex: 0 1 160px; }
+.acct-msg { margin: 6px 0 0; font-size: 13.5px; font-weight: 600; color: var(--forest); }
+.acct-msg:empty { display: none; }
+.acct-devs-title { margin: 8px 0 2px; font-size: 13px; color: var(--ink-2); }
+.acct-devs { margin: 0 0 8px; padding-left: 18px; font-size: 14px; }
+.acct-devs small { color: var(--ink-2); }
+.acct-delete { border: 0; background: none; padding: 4px 0; color: var(--rust); font-size: 13px; text-decoration: underline; cursor: pointer; }
+.acct-delete.armed { font-weight: 700; text-decoration: none; background: var(--rust-soft); border-radius: 999px; padding: 6px 12px; }
+.res-btn:disabled, .push-btn:disabled { opacity: .6; cursor: default; }
