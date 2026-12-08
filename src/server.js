@@ -30,6 +30,7 @@ import { createNewsletter } from './newsletter.js';
 import { createResend, createLogSender } from './resend.js';
 import { confirmAsk, confirmDone, signupForm, signupPage, unsubAsk, unsubDone } from './email-pages.js';
 import { fillActuals, forecastCheck } from './forecast-check.js';
+import { COOKIE as ACCOUNT_COOKIE, SESSION_DAYS, createAccounts, deviceLabel } from './accounts.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -135,7 +136,7 @@ const admin = createAdmin({
     try { offsite = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'offsite-status.json'), 'utf8')); } catch { /* not set up */ }
     return {
       demo: DEMO, analytics: analytics.enabled, push: !!vapid, pushSubscribers: db.countSubscriptions(),
-      lastBackup, offsite,
+      lastBackup, offsite, visitorAccounts: accounts.count(), accountsOpen: accounts.open(),
       uptimeSec: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1048576), node: process.version, build: buildInfo,
     };
   },
@@ -164,6 +165,11 @@ const newsletter = createNewsletter({
     feed: db.feed(town.id, { limit: 40 }), sky: skyFor(town) }),
 });
 if (!DEMO) newsletter.start();
+
+// ---------- visitor accounts (src/accounts.js) ----------
+// Sign-in emails go through the same sender as the Daily Buzz.
+const accounts = createAccounts({ db, sender, log, allowLogOnly: DEMO });
+const accountsPrune = setInterval(() => { try { accounts.prune(); } catch (e) { log.warn(`accounts prune: ${e.message}`); } }, 3600e3);
 
 // Nightly backup: a consistent copy of the database, 7 days kept.
 function backup() {
@@ -460,6 +466,85 @@ async function handleEmailAdmin(req, res, url) {
   return reply({ ok: false, error: 'Not found' }, 404);
 }
 
+// ---------- visitor accounts ----------
+// One sign-in covers every *.thetown.buzz town (the cookie is on .thetown.buzz); a town on
+// its own domain (telluride.buzz) keeps its own cookie, for the same account.
+const isLocalHost = (req) => /^(localhost|[\w-]+\.localhost|127\.0\.0\.1)(:\d+)?$/.test(String(req.headers.host || ''));
+function accountCookie(req, token, maxAgeSec) {
+  const host = hostOf(req);
+  const domain = /(^|\.)thetown\.buzz$/.test(host) ? '; Domain=thetown.buzz' : '';
+  const secure = req.headers['x-forwarded-proto'] === 'https' || !isLocalHost(req) ? '; Secure' : '';
+  return `${ACCOUNT_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${domain}${secure}`;
+}
+const ipOf = (req) => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+const sameOrigin = (req) => { const o = req.headers.origin; return !o || o.replace(/^https?:\/\//, '') === String(req.headers.host || ''); };
+
+async function handleAccount(req, res, url, town) {
+  const noStore = { 'Cache-Control': 'no-store', Vary: 'Cookie' };
+  const reply = (body, status = 200, headers = {}) => send(res, status, JSON.stringify(body), 'application/json; charset=utf-8', { ...noStore, ...headers });
+  const route = `${req.method} ${url.pathname}`;
+  if (req.method === 'POST' && !sameOrigin(req)) return reply({ ok: false, error: 'Cross-site request refused' }, 403);
+  // The link from the email: a page with a button (GET), and the button's POST.
+  if (url.pathname === '/account/signin') {
+    const t = url.searchParams.get('t') || '';
+    if (req.method === 'POST') {
+      const r = accounts.verify({ token: t }, { ip: ipOf(req), label: deviceLabel(req.headers['user-agent']) });
+      if (r.error) return serveEmailPage(req, res, town, signinPage(town, null, t, r.error));
+      return send(res, 303, 'Signed in', undefined, { ...noStore, Location: '/?signedin=1', 'Set-Cookie': accountCookie(req, r.token, SESSION_DAYS * 86400) });
+    }
+    return serveEmailPage(req, res, town, signinPage(town, accounts.peekLink(t), t));
+  }
+  const me = accounts.session(req.headers.cookie);
+  const keep = me?.renewed ? { 'Set-Cookie': accountCookie(req, me.token, SESSION_DAYS * 86400) } : {};
+  if (route === 'GET /api/account') {
+    if (!me) return reply({ ok: true, open: accounts.open(), signedIn: false });
+    return reply({ ok: true, open: true, signedIn: true, email: me.email, prefs: accounts.prefs(me.userId), devices: accounts.devices(me.userId, me.id) }, 200, keep);
+  }
+  if (route === 'GET /api/account/export') {
+    if (!me) return reply({ ok: false, error: 'Sign in first' }, 401);
+    return send(res, 200, JSON.stringify(accounts.exportData(me.userId), null, 2), 'application/json; charset=utf-8',
+      { ...noStore, 'Content-Disposition': 'attachment; filename="my-thetown-buzz-data.json"' });
+  }
+  if (req.method !== 'POST') return reply({ ok: false, error: 'Not found' }, 404);
+  if (!String(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, 'Use application/json');
+  let body;
+  try { body = await readJson(req, 64 * 1024); } catch { return reply({ ok: false, error: 'Bad request' }, 400); }
+  if (route === 'POST /api/account/start') {
+    const r = await accounts.start(town, body, ipOf(req));
+    return r.ok ? reply({ ok: true }) : reply({ ok: false, error: r.error }, r.status || 400);
+  }
+  if (route === 'POST /api/account/verify') {
+    const r = accounts.verify({ email: body.email, code: body.code }, { ip: ipOf(req), label: deviceLabel(req.headers['user-agent']) });
+    if (r.error) return reply({ ok: false, error: r.error }, r.status || 400);
+    return reply({ ok: true, email: r.user.email }, 200, { 'Set-Cookie': accountCookie(req, r.token, SESSION_DAYS * 86400) });
+  }
+  if (!me) return reply({ ok: false, error: 'Sign in first' }, 401, { 'Set-Cookie': accountCookie(req, '', 0) });
+  if (route === 'POST /api/account/prefs') {
+    return reply({ ok: true, prefs: accounts.savePrefs(me.userId, body.prefs, body.mode === 'merge' ? 'merge' : 'set') }, 200, keep);
+  }
+  if (route === 'POST /api/account/signout') {
+    if (body.everywhere) accounts.signOutAll(me.userId); else accounts.signOut(me.id);
+    return reply({ ok: true }, 200, { 'Set-Cookie': accountCookie(req, '', 0) });
+  }
+  if (route === 'POST /api/account/delete') {
+    if (body.confirm !== true) return reply({ ok: false, error: 'Confirm first' }, 400);
+    accounts.deleteAccount(me.userId);
+    return reply({ ok: true }, 200, { 'Set-Cookie': accountCookie(req, '', 0) });
+  }
+  return reply({ ok: false, error: 'Not found' }, 404);
+}
+
+function signinPage(town, info, token, error = '') {
+  const site = siteOf(town);
+  const e = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  if (error || !info || !info.ok) {
+    return { title: 'Link expired', status: 400, body: `<p class="lede">${e(error || 'That sign-in link has expired or was already used.')}</p><p>Open Settings (the gear) on <a href="/">${e(site)}</a> and ask for a new one. Each link works once, for 15 minutes.</p>` };
+  }
+  return { title: 'Sign in', body: `<p class="lede">Sign in to ${e(site)} as <strong>${e(info.email)}</strong> on this device?</p>
+<form method="post" action="/account/signin?t=${encodeURIComponent(token)}"><button type="submit" class="push-btn">Sign me in</button></form>
+<p class="fine">Your hearts, pinned towns and settings will then follow you to every device you sign in on.</p>` };
+}
+
 const FEEDBACK_PAGE = { file: 'feedback.html', path: '/feedback', title: 'Feedback',
   description: 'Report a problem, suggest a place or a town, or tell us what you think.' };
 
@@ -592,6 +677,9 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && !onHubHost && (url.pathname.startsWith('/api/email/') || url.pathname === '/email/confirm' || url.pathname === '/email/unsubscribe')) {
       return handleEmail(req, res, url, town).catch((e) => { log.warn(`email failed: ${e.message}`); send(res, 500, 'Server error'); });
     }
+    if (!onHubHost && (url.pathname === '/api/account' || url.pathname.startsWith('/api/account/') || url.pathname === '/account/signin')) {
+      return handleAccount(req, res, url, town).catch((e) => { log.warn(`account failed: ${e.stack || e.message}`); send(res, 500, 'Server error'); });
+    }
     if (req.method === 'POST' && url.pathname.startsWith('/api/push/')) {
       return handlePost(req, res, url, town).catch((e) => { log.warn(`post failed: ${e.message}`); send(res, 500, 'Server error'); });
     }
@@ -689,6 +777,7 @@ function shutdown() {
   logoFiller.stop();
   newsletter.stop();
   clearInterval(backupTimer);
+  clearInterval(accountsPrune);
   server.close(() => { db.close(); process.exit(0); });
   setTimeout(() => process.exit(0), 5000).unref();
 }

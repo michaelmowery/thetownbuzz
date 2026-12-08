@@ -30,7 +30,7 @@
 
 // Favorite hearts: a heart on each listing saves it on this device (localStorage, so
 // each town site keeps its own), and hearted listings move to the top of their list.
-// Signed-in visitors will later sync these to their account.
+// Signed-in visitors' hearts sync to their account (account.js).
 (() => {
   const KEY = 'buzz-hearts';
   const read = () => {
@@ -214,7 +214,8 @@
     if (on) ids.push(id);
     write(ids);
   };
-  window.BUZZ_PINS = { list: read, has: (id) => read().includes(id), set };
+  // replace: the whole list at once (account sync, account.js).
+  window.BUZZ_PINS = { list: read, has: (id) => read().includes(id), set, replace: (ids) => write([...new Set(ids)].filter((id) => /^[a-z0-9-]+$/.test(id))) };
 
   // Each town remembers where it started, so unpinning puts it back in its state.
   const items = [...document.querySelectorAll('[data-pin-town]')];

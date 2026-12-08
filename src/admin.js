@@ -720,6 +720,10 @@ export function serverSettings(env = {}, info = {}) {
       shown('Bot check site key (Cloudflare Turnstile)', 'TURNSTILE_SITE_KEY', '', 'Optional. With the secret key below, sign-ups get an invisible bot check.'),
       secret('Bot check secret key', 'TURNSTILE_SECRET_KEY', 'Optional. From Cloudflare > Turnstile.'),
     ] },
+    { title: 'Visitor sign-in', items: [
+      fact('Sign-in', info.accountsOpen ? 'On' : 'Off', info.accountsOpen ? 'Visitors can sign in from Settings (the gear) with a code emailed through Resend.' : 'Turns on once RESEND_API_KEY is set.'),
+      fact('Visitor accounts', info.visitorAccounts ?? ''),
+    ] },
     { title: 'Push alerts', items: [
       fact('Push alerts', info.push ? 'On' : 'Off'),
       fact('Phones and browsers signed up', info.pushSubscribers ?? ''),

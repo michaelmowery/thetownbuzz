@@ -1,8 +1,8 @@
 // App shell cached for offline use; the API is network-first with the last good
 // response as a fallback, so the app still opens on a dead cell signal.
-const SHELL = 'buzz-shell-v44';
+const SHELL = 'buzz-shell-v45';
 const API = 'buzz-api-v1';
-const SHELL_FILES = ['/', '/index.html', '/about.html', '/resources', '/styles.css', '/theme.js', '/towns.js', '/app.js', '/wx.js', '/sky.js', '/motion.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/favicon.svg'];
+const SHELL_FILES = ['/', '/index.html', '/about.html', '/resources', '/styles.css', '/theme.js', '/towns.js', '/account.js', '/app.js', '/wx.js', '/sky.js', '/motion.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/favicon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
@@ -17,6 +17,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith('/stats/')) return; // visit counts: never cached
+  if (url.pathname.startsWith('/account/') || url.pathname.startsWith('/email/')) return; // one-time links: never cached
   if (url.pathname.startsWith('/api/')) {
     e.respondWith(fetch(e.request).then((res) => {
       if (res.ok && url.pathname === '/api/home') {

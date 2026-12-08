@@ -207,6 +207,47 @@ CREATE TABLE IF NOT EXISTS email_subs (
   UNIQUE (email, town_id)
 );
 CREATE INDEX IF NOT EXISTS email_subs_town ON email_subs (town_id, status);
+-- Visitor accounts (src/accounts.js): optional, passwordless sign-in by email so a
+-- person's hearts, pinned towns and settings follow them to every device.
+CREATE TABLE IF NOT EXISTS users (
+  id          INTEGER PRIMARY KEY,
+  email       TEXT NOT NULL UNIQUE,     -- lowercased
+  created_at  INTEGER NOT NULL,
+  last_login  INTEGER
+);
+-- One row per sign-in email: a link token and a 6-digit code, both stored hashed.
+CREATE TABLE IF NOT EXISTS login_tokens (
+  id          INTEGER PRIMARY KEY,
+  email       TEXT NOT NULL,
+  link_hash   TEXT NOT NULL,
+  code_hash   TEXT NOT NULL,
+  town_id     TEXT,
+  created_at  INTEGER NOT NULL,
+  expires     INTEGER NOT NULL,
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  used_at     INTEGER
+);
+CREATE INDEX IF NOT EXISTS login_tokens_email ON login_tokens (email, created_at);
+-- Signed-in devices. The cookie holds a random token; only its sha256 is stored here.
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id          INTEGER PRIMARY KEY,
+  user_id     INTEGER NOT NULL,
+  token_hash  TEXT NOT NULL UNIQUE,
+  label       TEXT NOT NULL DEFAULT '',  -- "iPhone · Safari"
+  created_at  INTEGER NOT NULL,
+  last_seen   INTEGER NOT NULL,
+  expires     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS user_sessions_user ON user_sessions (user_id);
+-- Synced settings: one row per setting (pins, hearts:<town>, theme:<town>, hide:<town>,
+-- compare:<town>), newest change wins.
+CREATE TABLE IF NOT EXISTS user_prefs (
+  user_id     INTEGER NOT NULL,
+  key         TEXT NOT NULL,
+  value       TEXT NOT NULL,             -- JSON
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (user_id, key)
+);
 -- One row per newsletter send (daily or test), for the admin's Email page.
 CREATE TABLE IF NOT EXISTS email_sends (
   id          INTEGER PRIMARY KEY,

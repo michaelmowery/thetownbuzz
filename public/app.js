@@ -238,6 +238,7 @@ function setHidden(key, hide) {
   if (hide) h.add(key); else h.delete(key);
   document.documentElement.dataset.hide = [...h].join(' ');
   try { localStorage.setItem(HIDE_KEY, JSON.stringify([...h])); } catch { /* storage blocked: this visit only */ }
+  window.dispatchEvent(new Event('buzz-prefs')); // account.js syncs it
 }
 // Feed topics the person hid ("feed-roads" etc.). The filtered views from a panel still show everything.
 const shownInFeed = (p) => state.filter || !hidden().has(`feed-${p.category}`);
@@ -586,8 +587,9 @@ function setPicked(id, on) {
   if (on) ids.add(id); else ids.delete(id);
   ids.delete(cmp.data?.here);
   try { localStorage.setItem(COMPARE_KEY, JSON.stringify([...ids])); } catch { /* storage blocked: nothing saved */ }
+  window.dispatchEvent(new Event('buzz-prefs'));
 }
-function resetPicks() { try { localStorage.removeItem(COMPARE_KEY); } catch { /* storage blocked */ } }
+function resetPicks() { try { localStorage.removeItem(COMPARE_KEY); } catch { /* storage blocked */ } window.dispatchEvent(new Event('buzz-prefs')); }
 
 const deg = (v) => (v == null ? '–' : `${Math.round(v)}°`);
 const inch = (v) => (v == null ? '–' : `${v}″`);
@@ -730,7 +732,7 @@ function pinPrefsHtml() {
     .map(([g, ts]) => `<div data-pin-group>${showStates ? `<p class="cmp-state">${esc(g)}</p>` : ''}${ts.map(row).join('')}</div>`).join('');
   const search = cmp.data.towns.length > 8 ? '<input class="cmp-search" type="search" id="pin-search" placeholder="Search towns" aria-label="Search towns to pin" autocomplete="off">' : '';
   const count = pins.size ? `${pins.size} pinned` : 'None pinned yet';
-  return `${intro}${search}<div class="toggles">${list}</div><p class="prefs-note">${esc(count)}. Saved on this device.</p>`;
+  return `${intro}${search}<div class="toggles">${list}</div><p class="prefs-note">${esc(count)}. ${signedIn() ? 'Synced to your account.' : 'Saved on this device.'}</p>`;
 }
 // A pin changed (here, in the picker, or on another tab's page): redraw Settings if open.
 window.addEventListener('buzz-pins', () => {
@@ -760,12 +762,72 @@ function setTheme(t) {
   } catch { /* storage blocked: applies for this visit only */ }
   const m = document.querySelector('meta[name="theme-color"]');
   if (m && window.BUZZ_THEMES?.[t]) m.content = window.BUZZ_THEMES[t];
+  window.dispatchEvent(new Event('buzz-prefs'));
 }
+// ---------- account (Settings) ----------
+// Sign-in and sync live in account.js (window.BUZZ_ACCOUNT); this draws the Settings part.
+const acctUi = { msg: '', email: '', busy: false, confirmDelete: false, openedAt: Date.now() };
+const A = () => window.BUZZ_ACCOUNT;
+const signedIn = () => !!A()?.state().signedIn;
+function accountPrefsHtml() {
+  const a = A()?.state();
+  if (!a || !a.loaded || !a.open) return '';
+  const msg = `<p class="acct-msg" role="status">${esc(acctUi.msg)}</p>`;
+  const dis = acctUi.busy ? ' disabled' : '';
+  if (a.signedIn) {
+    const when = (t) => { const days = Math.floor((Date.now() - t) / 86400e3); return days < 1 ? 'today' : days < 2 ? 'yesterday' : new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+    const devs = (a.devices || []).map((d) => `<li>${esc(d.label)} <small>${d.current ? '(this device)' : `(last used ${esc(when(d.lastSeen))})`}</small></li>`).join('');
+    return `<h3 id="prefs-account">Your account</h3>
+    <p class="prefs-note prefs-lead">Signed in as <strong>${esc(a.email)}</strong>. Your hearts, pinned towns, colors and home-screen choices sync to every device you sign in on.</p>
+    ${devs ? `<p class="acct-devs-title">Signed in on</p><ul class="acct-devs">${devs}</ul>` : ''}
+    <p class="prefs-links">
+      <button class="res-btn" data-acct="signout"${dis}>Sign out</button>
+      ${(a.devices || []).length > 1 ? `<button class="res-btn" data-acct="signout-all"${dis}>Sign out everywhere</button>` : ''}
+      <a class="res-btn" href="/api/account/export" download>Download my data</a>
+    </p>
+    <p class="prefs-links"><button class="acct-delete${acctUi.confirmDelete ? ' armed' : ''}" data-acct="delete"${dis}>${acctUi.confirmDelete ? 'Tap again to delete your account for good' : 'Delete my account'}</button></p>
+    ${msg}`;
+  }
+  if (a.step === 'code') {
+    return `<h3 id="prefs-account">Your account</h3>
+    <p class="prefs-note prefs-lead">We emailed a 6-digit code to <strong>${esc(a.pendingEmail)}</strong>. Type it here, or tap the button in the email. It works for 15 minutes.</p>
+    <form class="acct-form" data-acct-form="verify">
+      <div class="daily-row"><label class="sr-only" for="acct-code">Code</label>
+        <input id="acct-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" placeholder="123456" value="${esc(acctUi.code || '')}" required>
+        <button class="push-btn" type="submit"${dis}>${acctUi.busy ? 'Checking…' : 'Sign in'}</button></div>
+    </form>
+    <p class="prefs-links"><button class="prefs-reset" data-acct="back">Use a different email</button></p>
+    ${msg}`;
+  }
+  return `<h3 id="prefs-account">Your account</h3>
+    <p class="prefs-note prefs-lead">Sign in to keep your hearts, pinned towns, colors and home-screen choices on every phone and computer you use. No password: we email you a code.</p>
+    <form class="acct-form" data-acct-form="start">
+      <div class="daily-row"><label class="sr-only" for="acct-email">Email</label>
+        <input id="acct-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" value="${esc(acctUi.email || '')}" required>
+        <button class="push-btn" type="submit"${dis}>${acctUi.busy ? 'Sending…' : 'Email me a code'}</button></div>
+      <input class="sr-only" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+    </form>
+    <p class="prefs-note">Optional. Without an account, everything stays saved on this device. <a href="/privacy">Privacy</a></p>
+    ${msg}`;
+}
+async function accountAction(fn, after = '') {
+  acctUi.busy = true; acctUi.msg = ''; renderPanel();
+  try { await fn(); acctUi.msg = after; } catch (x) { acctUi.msg = x.message; }
+  acctUi.busy = false; acctUi.confirmDelete = false;
+  if (openTile === 'prefs') renderPanel();
+}
+// Sign-in state changed, or another device's settings arrived: redraw what depends on them.
+window.addEventListener('buzz-account', () => { if (openTile === 'prefs') renderPanel(); });
+window.addEventListener('buzz-synced', () => {
+  if (!state.filter) renderFeed(state.data?.feed || []);
+  if (openTile === 'prefs') renderPanel();
+});
+
 function panelPrefs() {
   const cur = currentTheme();
   const { townDefault } = themeInfo();
   const town = document.body.dataset.townName || 'this town';
-  return `${pushPrefsHtml()}
+  return `${accountPrefsHtml()}${pushPrefsHtml()}
     <h3>Color theme</h3>
     <p class="prefs-note prefs-lead">Each town has its own colors so you can tell them apart. Your pick here is for ${esc(town)} only.</p>
     <div class="themes" role="radiogroup" aria-label="Color theme">${THEME_INFO.map(([id, name, desc]) => `
@@ -778,7 +840,7 @@ function panelPrefs() {
     ${comparePrefsHtml()}
     <h3>Topics in the live feed</h3>
     <div class="toggles">${FEED_OPTS.map(toggleHtml).join('')}</div>
-    <p class="prefs-note">Emergency and weather warnings in the red banner always show. Everything here is saved on this device only.</p>
+    <p class="prefs-note">Emergency and weather warnings in the red banner always show. ${signedIn() ? 'Everything here syncs to your account.' : 'Everything here is saved on this device only.'}</p>
     <h3>Feedback</h3>
     <p class="prefs-links"><a class="push-btn" href="${esc(document.body.dataset.feedbackUrl || '')}">Send feedback</a>
       <a class="res-btn" href="${esc(document.body.dataset.supportUrl || '')}">Report a problem</a></p>
@@ -870,6 +932,17 @@ panel.addEventListener('click', (e) => {
   const f = e.target.closest('[data-filter]');
   if (f) { closePanel(); if (state.filter !== f.dataset.filter) setFilter(f.dataset.filter); return; }
   if (e.target.closest('[data-push]')) return togglePush();
+  const ac = e.target.closest('[data-acct]');
+  if (ac && A()) {
+    const what = ac.dataset.acct;
+    if (what === 'back') { acctUi.msg = ''; acctUi.code = ''; return A().back(); }
+    if (what === 'signout') return accountAction(() => A().signOut(false), 'Signed out. Your settings stay on this device.');
+    if (what === 'signout-all') return accountAction(() => A().signOut(true), 'Signed out on every device.');
+    if (what === 'delete') {
+      if (!acctUi.confirmDelete) { acctUi.confirmDelete = true; return renderPanel(); }
+      return accountAction(() => A().remove(), 'Your account is deleted. Settings stay on this device only.');
+    }
+  }
   const tg = e.target.closest('[data-toggle]');
   if (tg) {
     const key = tg.dataset.toggle;
@@ -918,7 +991,25 @@ panel.addEventListener('click', (e) => {
     if (head) body.scrollTo({ top: head.offsetTop - body.offsetTop - 8, behavior: 'smooth' });
   }
 });
+panel.addEventListener('submit', (e) => {
+  const f = e.target.closest('[data-acct-form]');
+  if (!f || !A()) return;
+  e.preventDefault();
+  if (f.dataset.acctForm === 'start') {
+    const email = f.elements.email.value.trim();
+    acctUi.email = email;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { acctUi.msg = "That email address doesn't look right."; return renderPanel(); }
+    return accountAction(() => A().start(email, { website: f.elements.website.value, openedAt: acctUi.openedAt }))
+      .then(() => $('#acct-code', panel)?.focus());
+  }
+  const code = f.elements.code.value.replace(/\D/g, '');
+  if (code.length !== 6) { acctUi.msg = 'Enter the 6-digit code from the email.'; return renderPanel(); }
+  return accountAction(() => A().verify(code).then(() => { acctUi.code = ''; }), "You're signed in. Your settings now follow you to every device.");
+});
 panel.addEventListener('input', (e) => {
+  // Keep what's typed if the panel redraws (town list loading, sync arriving).
+  if (e.target.id === 'acct-email') { acctUi.email = e.target.value; return; }
+  if (e.target.id === 'acct-code') { acctUi.code = e.target.value; return; }
   if (e.target.id === 'pin-search') {
     const q = e.target.value.trim().toLowerCase();
     panel.querySelectorAll('.toggle[data-pin-town]').forEach((b) => { b.hidden = !!q && !b.dataset.q.includes(q); });
@@ -1106,3 +1197,10 @@ document.querySelectorAll('.tabs [role=tab]').forEach((t, i, all) => t.addEventL
 window.addEventListener('hashchange', () => tabFromHash(true));
 tabFromHash(false);
 motion.placeTabInk();
+
+// Back from the sign-in link in the email (/account/signin sends people to /?signedin=1).
+if (new URLSearchParams(location.search).has('signedin')) {
+  history.replaceState(null, '', location.pathname + location.hash);
+  acctUi.msg = "You're signed in. Your settings now follow you to every device.";
+  openPanel('prefs');
+}
