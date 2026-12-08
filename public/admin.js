@@ -749,7 +749,7 @@ async function townPage(id) {
     field('"Not affiliated with" line', h('input', { name: 'notAffiliated', value: b.notAffiliated || '', placeholder: 'the town, the county, CDOT or the National Weather Service' }), 'About page. Leave blank for a general line.'),
     !t ? null : h('fieldset', { class: 'sponsor-box' }, h('legend', {}, 'Header message'),
       noticeFields(b.notice, 'This town only, shown at the top of every page beside the town picker. A message for every town is on the All towns page.'),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'preview', checked: b.preview !== false }), ' Show the "Preview: early testing" note')),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'preview', checked: b.preview !== false }), ' Show the "Preview: early testing" note (replaced by the Daily Buzz sign-up pill once the daily email is on)')),
     h('button', { type: 'submit' }, t ? 'Save town' : 'Create town'),
     h('p', { class: 'error', id: 'town-error', role: 'alert' }),
   );

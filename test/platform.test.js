@@ -377,6 +377,10 @@ test('header messages: every-town message, town message and the preview note', a
   assert.match(html, /class="note note-warn"/);
   assert.match(html, /Main Ave closed &lt;Sat&gt;/);
   assert.equal(renderNotices([]), '');
+  // Once the daily email is open, a Daily Buzz sign-up link takes the preview note's place.
+  list = noticesFor(town, null, now, { daily: true });
+  assert.deepEqual(list.map((n) => n.level), ['warn', 'daily']);
+  assert.match(renderNotices(list), /<a class="note note-daily" href="\/daily"/);
 
   const db = openDb(':memory:');
   importConfigs(db, configs);

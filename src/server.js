@@ -276,7 +276,7 @@ const siteOf = (town) => town.brand?.siteName || `${town.name} Buzz`;
 function siteNotices(town) {
   let all = null;
   try { all = JSON.parse(db.getMeta(ALL_TOWNS_KEY) || 'null'); } catch { /* ignore a bad value */ }
-  return renderNotices(noticesFor(town, all));
+  return renderNotices(noticesFor(town, all, Date.now(), { daily: newsletter.openFor(town) }));
 }
 
 function pageExtras(file, town, guide) {
