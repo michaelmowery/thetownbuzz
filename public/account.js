@@ -113,6 +113,9 @@
     } catch { /* offline or a hiccup: try again next time */ }
     saveState(st);
     emit();
+    // Carry this sign-in to the town sites on other domains (telluride.buzz and the
+    // *.thetown.buzz towns): a quick pass through each, ending back on this page.
+    if (d.hop) location.replace(`/account/sync?back=${encodeURIComponent(location.href)}`);
   }
 
   async function push(values, st = loadState()) {
@@ -166,7 +169,11 @@
       if (on) window.umami?.track?.('daily-signup', { via: 'settings' });
     },
     back() { Object.assign(acct, { step: 'email' }); emit(); },
-    async signOut(everywhere = false) { await api('/api/account/signout', { everywhere }); signedOut(); },
+    async signOut(everywhere = false) {
+      const r = await api('/api/account/signout', { everywhere, back: location.href });
+      signedOut();
+      if (r.hop) location.assign(r.hop); // sign out on the other town domains too
+    },
     async remove() { await api('/api/account/delete', { confirm: true }); signedOut(); },
     reload: load,
   };

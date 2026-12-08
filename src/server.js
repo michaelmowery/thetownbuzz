@@ -31,6 +31,7 @@ import { createResend, createLogSender } from './resend.js';
 import { confirmAsk, confirmDone, signupForm, signupPage, unsubAsk, unsubDone } from './email-pages.js';
 import { fillActuals, forecastCheck } from './forecast-check.js';
 import { COOKIE as ACCOUNT_COOKIE, SESSION_DAYS, createAccounts, deviceLabel } from './accounts.js';
+import { homesKey, hopHosts, hopUrl, knownHost, safeBack } from './signin-hop.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -476,6 +477,14 @@ function accountCookie(req, token, maxAgeSec) {
   const secure = req.headers['x-forwarded-proto'] === 'https' || !isLocalHost(req) ? '; Secure' : '';
   return `${ACCOUNT_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${domain}${secure}`;
 }
+// buzz_hops remembers that this browser's sign-in has been carried to the other town
+// domains (as of the current list of them). Cleared on sign-in and sign-out.
+const HOPS_COOKIE = 'buzz_hops';
+const hopsCookie = (req, on) => accountCookie(req, on ? homesKey(towns) : '', on ? SESSION_DAYS * 86400 : 0).replace(ACCOUNT_COOKIE, HOPS_COOKIE);
+const hopped = (req) => (String(req.headers.cookie || '').match(/(?:^|;\s*)buzz_hops=([\w-]+)/) || [])[1] === homesKey(towns);
+/** Set-Cookie for signing in (a new sign-in hops again) or out on this domain. */
+const signInCookies = (req, token) => [accountCookie(req, token, SESSION_DAYS * 86400), hopsCookie(req, false)];
+const signOutCookies = (req) => [accountCookie(req, '', 0), hopsCookie(req, false)];
 const ipOf = (req) => String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
 const sameOrigin = (req) => { const o = req.headers.origin; return !o || o.replace(/^https?:\/\//, '') === String(req.headers.host || ''); };
 
@@ -490,15 +499,40 @@ async function handleAccount(req, res, url, town) {
     if (req.method === 'POST') {
       const r = accounts.verify({ token: t }, { ip: ipOf(req), label: deviceLabel(req.headers['user-agent']) });
       if (r.error) return serveEmailPage(req, res, town, signinPage(town, null, t, r.error));
-      return send(res, 303, 'Signed in', undefined, { ...noStore, Location: '/?signedin=1', 'Set-Cookie': accountCookie(req, r.token, SESSION_DAYS * 86400) });
+      return send(res, 303, 'Signed in', undefined, { ...noStore, Location: '/?signedin=1', 'Set-Cookie': signInCookies(req, r.token) });
     }
     return serveEmailPage(req, res, town, signinPage(town, accounts.peekLink(t), t));
+  }
+  // Sign-in hops between town domains (see signin-hop.js). GET, since they are top-level
+  // navigations; a hop can only add or remove this browser's own session.
+  if (req.method === 'GET' && (url.pathname === '/account/sync' || url.pathname === '/account/hop')) {
+    const hopHeaders = { ...noStore, 'Referrer-Policy': 'no-referrer' };
+    const back = safeBack(towns, url.searchParams.get('back')) || '/';
+    const go = (loc, cookie) => send(res, 303, 'Moving on', undefined, { ...hopHeaders, Location: loc, ...(cookie ? { 'Set-Cookie': cookie } : {}) });
+    const label = deviceLabel(req.headers['user-agent']);
+    if (url.pathname === '/account/sync') {
+      // Start hopping from here: after signing in, or for a sign-in made before hops existed.
+      const me = accounts.session(req.headers.cookie);
+      const [first, ...left] = hopHosts(towns, hostOf(req), town);
+      if (!me || !first) return go(back);
+      return go(hopUrl(first, { token: accounts.hopToken(me.userId), left, back }), hopsCookie(req, true));
+    }
+    const [next, ...left] = String(url.searchParams.get('left') || '').split(',').filter((h) => knownHost(towns, h));
+    if (url.searchParams.get('out')) {
+      const me = accounts.session(req.headers.cookie);
+      if (me) accounts.signOut(me.id);
+      return go(next ? hopUrl(next, { out: true, left, back }) : back, signOutCookies(req));
+    }
+    const r = accounts.useHop(url.searchParams.get('t'), label);
+    if (!r) return go(back);
+    const onward = next ? hopUrl(next, { token: accounts.hopToken(r.user.id), left, back }) : back;
+    return go(onward, [accountCookie(req, r.token, SESSION_DAYS * 86400), hopsCookie(req, true)]);
   }
   const me = accounts.session(req.headers.cookie);
   const keep = me?.renewed ? { 'Set-Cookie': accountCookie(req, me.token, SESSION_DAYS * 86400) } : {};
   if (route === 'GET /api/account') {
     if (!me) return reply({ ok: true, open: accounts.open(), signedIn: false, dailyOpen: newsletter.openFor(town) });
-    return reply({ ok: true, open: true, signedIn: true, email: me.email, prefs: accounts.prefs(me.userId), devices: accounts.devices(me.userId, me.id),
+    return reply({ ok: true, open: true, signedIn: true, email: me.email, hop: !hopped(req) && hopHosts(towns, hostOf(req), town).length > 0, prefs: accounts.prefs(me.userId), devices: accounts.devices(me.userId, me.id),
       dailyOpen: newsletter.openFor(town), daily: newsletter.openFor(town) ? newsletter.statusFor(me.email, town.id) : null }, 200, keep);
   }
   if (route === 'GET /api/account/export') {
@@ -517,7 +551,7 @@ async function handleAccount(req, res, url, town) {
   if (route === 'POST /api/account/verify') {
     const r = accounts.verify({ email: body.email, code: body.code }, { ip: ipOf(req), label: deviceLabel(req.headers['user-agent']) });
     if (r.error) return reply({ ok: false, error: r.error }, r.status || 400);
-    return reply({ ok: true, email: r.user.email }, 200, { 'Set-Cookie': accountCookie(req, r.token, SESSION_DAYS * 86400) });
+    return reply({ ok: true, email: r.user.email }, 200, { 'Set-Cookie': signInCookies(req, r.token) });
   }
   if (!me) return reply({ ok: false, error: 'Sign in first' }, 401, { 'Set-Cookie': accountCookie(req, '', 0) });
   if (route === 'POST /api/account/prefs') {
@@ -529,7 +563,11 @@ async function handleAccount(req, res, url, town) {
   }
   if (route === 'POST /api/account/signout') {
     if (body.everywhere) accounts.signOutAll(me.userId); else accounts.signOut(me.id);
-    return reply({ ok: true }, 200, { 'Set-Cookie': accountCookie(req, '', 0) });
+    // Signing out here signs out on the other town domains too (everywhere needs no hop).
+    const [first, ...left] = body.everywhere ? [] : hopHosts(towns, hostOf(req), town);
+    const back = safeBack(towns, body.back);
+    const hop = first && back ? hopUrl(first, { out: true, left, back }) : '';
+    return reply({ ok: true, hop }, 200, { 'Set-Cookie': signOutCookies(req) });
   }
   if (route === 'POST /api/account/delete') {
     if (body.confirm !== true) return reply({ ok: false, error: 'Confirm first' }, 400);
@@ -682,7 +720,7 @@ const server = http.createServer((req, res) => {
     if (req.method === 'POST' && !onHubHost && (url.pathname.startsWith('/api/email/') || url.pathname === '/email/confirm' || url.pathname === '/email/unsubscribe')) {
       return handleEmail(req, res, url, town).catch((e) => { log.warn(`email failed: ${e.message}`); send(res, 500, 'Server error'); });
     }
-    if (!onHubHost && (url.pathname === '/api/account' || url.pathname.startsWith('/api/account/') || url.pathname === '/account/signin')) {
+    if (!onHubHost && (url.pathname === '/api/account' || url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/account/'))) {
       return handleAccount(req, res, url, town).catch((e) => { log.warn(`account failed: ${e.stack || e.message}`); send(res, 500, 'Server error'); });
     }
     if (req.method === 'POST' && url.pathname.startsWith('/api/push/')) {
