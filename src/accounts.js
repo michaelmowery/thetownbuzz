@@ -139,11 +139,37 @@ export function createAccounts({ db, sender, log = console, now: clock = () => D
     raw.prepare('INSERT INTO users (email, created_at) VALUES (?, ?) ON CONFLICT(email) DO NOTHING').run(email, n);
     const user = raw.prepare('SELECT * FROM users WHERE email = ?').get(email);
     raw.prepare('UPDATE users SET last_login = ? WHERE id = ?').run(n, user.id);
+    return newSession(user, label);
+  }
+  function newSession(user, label) {
+    const n = clock();
     const token = crypto.randomBytes(32).toString('base64url');
     raw.prepare('INSERT INTO user_sessions (user_id, token_hash, label, created_at, last_seen, expires) VALUES (?, ?, ?, ?, ?, ?)')
       .run(user.id, sha(token), String(label || '').slice(0, 60), n, n, n + SESSION_DAYS * 86400e3);
     log.info?.(`accounts: signed in (user ${user.id})`);
     return { token, user: { id: user.id, email: user.email } };
+  }
+
+  // Sign-in hop: a town on its own domain (telluride.buzz) can't read the .thetown.buzz
+  // cookie, so after signing in the browser passes through the other domains once, each
+  // setting its own cookie for the same account. A hop token is one-time, lasts 2 minutes
+  // and lives only in memory (a restart mid-hop just means signing in there again).
+  const hops = new Map(); // sha(token) -> { userId, expires }
+  function hopToken(userId) {
+    const n = clock();
+    for (const [k, v] of hops) if (v.expires <= n) hops.delete(k);
+    const token = crypto.randomBytes(24).toString('base64url');
+    hops.set(sha(token), { userId, expires: n + 120e3 });
+    return token;
+  }
+  /** Use a hop token: a new session for its account on this domain, or null. */
+  function useHop(token, label) {
+    const k = sha(token || '');
+    const h = hops.get(k);
+    hops.delete(k);
+    if (!h || h.expires <= clock()) return null;
+    const user = raw.prepare('SELECT id, email FROM users WHERE id = ?').get(h.userId);
+    return user ? newSession(user, label) : null;
   }
 
   /** Finish with the link's token, or with email + code. Returns { token, user } or { error }. */
@@ -218,8 +244,15 @@ export function createAccounts({ db, sender, log = console, now: clock = () => D
   }
 
   function devices(userId, currentId) {
-    return raw.prepare('SELECT id, label, created_at, last_seen FROM user_sessions WHERE user_id = ? AND expires > ? ORDER BY last_seen DESC')
-      .all(userId, clock()).map((d) => ({ label: d.label, since: d.created_at, lastSeen: d.last_seen, current: d.id === currentId }));
+    // One sign-in makes a session per town domain (sign-in hops); list those as one device.
+    const out = [];
+    for (const d of raw.prepare('SELECT id, label, created_at, last_seen FROM user_sessions WHERE user_id = ? AND expires > ? ORDER BY created_at')
+      .all(userId, clock())) {
+      const twin = out.find((o) => o.label === d.label && Math.abs(o.since - d.created_at) < 5 * 60e3);
+      if (twin) { twin.lastSeen = Math.max(twin.lastSeen, d.last_seen); twin.current ||= d.id === currentId; continue; }
+      out.push({ label: d.label, since: d.created_at, lastSeen: d.last_seen, current: d.id === currentId });
+    }
+    return out.sort((a, b) => b.lastSeen - a.lastSeen);
   }
 
   /** Everything we hold about a person, for "Download my data". */
@@ -263,5 +296,5 @@ export function createAccounts({ db, sender, log = console, now: clock = () => D
 
   const count = () => raw.prepare('SELECT COUNT(*) AS n FROM users').get().n;
 
-  return { open, start, peekLink, verify, session, prefs, savePrefs, devices, exportData, signOut, signOutAll, deleteAccount, prune, count };
+  return { open, start, peekLink, verify, session, hopToken, useHop, prefs, savePrefs, devices, exportData, signOut, signOutAll, deleteAccount, prune, count };
 }

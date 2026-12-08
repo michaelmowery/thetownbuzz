@@ -118,7 +118,7 @@ export function aliasRedirect(town, host, pathname, search = '') {
   if (!town || !host) return null;
   if (host === 'localhost' || host.endsWith('.localhost')) return null;
   if (!(town.hostnames || []).includes(host)) return null;
-  if (pathname.startsWith('/api/') || pathname === '/healthz') return null;
+  if (pathname.startsWith('/api/') || pathname === '/healthz' || pathname === '/account/hop') return null; // a sign-in hop sets this host's cookie
   let main;
   try { main = new URL(townUrl(town)); } catch { return null; }
   if (main.hostname === host) return null;
