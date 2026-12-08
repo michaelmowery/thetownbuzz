@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@500;700&family=Inter:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="/styles.css?v=52">
+  <link rel="stylesheet" href="/styles.css?v=53">
   <script src="/theme.js?v=39"></script>
   <script src="/towns.js?v=42" defer></script>
   <script src="/account.js?v=2" defer></script>
@@ -32,7 +32,10 @@
     {{notices}}
     <div class="top-right">
       <div class="status" id="status" aria-live="polite"><span class="pulse"></span><span id="status-text">Loading…</span></div>
-      <button class="prefs-btn" id="prefs-btn" aria-label="Preferences" title="Preferences" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+      <div class="me-wrap">
+        <button class="me-btn" id="prefs-btn" aria-label="Account and settings" title="Account and settings" aria-haspopup="menu" aria-expanded="false" aria-controls="me-menu"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 19.5c.9-3.4 3.7-5.2 7-5.2s6.1 1.8 7 5.2"/></svg><span class="me-initials" id="me-initials" hidden></span></button>
+        <div class="me-menu" id="me-menu" role="menu" aria-label="Account" hidden></div>
+      </div>
     </div>
   </header>
 
@@ -151,7 +154,7 @@
     <p class="fine build">{{buildLabel}}</p>
   </footer>
 
-  <script src="/app.js?v=49" type="module"></script>
+  <script src="/app.js?v=50" type="module"></script>
   <script src="/daily.js?v=2" defer></script>
 </body>
 </html>
