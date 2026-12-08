@@ -837,18 +837,21 @@ a.prefs-btn { text-decoration: none; }
 /* ---------- header message area (right of the town picker; see src/notice.js) ---------- */
 .notes { flex: 1; min-width: 0; display: flex; justify-content: center; gap: 8px; }
 .note { position: relative; min-width: 0; max-width: 100%; }
-.note > summary {
+.note > summary, .note > .note-pill {
   list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; min-width: 0;
   padding: 6px 12px; border-radius: 999px; font-size: 13px; line-height: 1.3;
   background: rgba(255, 255, 255, .1); color: #f6efe2; border: 1px solid rgba(246, 239, 226, .28);
 }
 .note > summary::-webkit-details-marker { display: none; }
-.note > summary:hover { background: rgba(255, 255, 255, .16); }
+a.note { text-decoration: none; }
+.note > summary:hover, .note > .note-pill:hover { background: rgba(255, 255, 255, .16); }
+a.note:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; border-radius: 999px; }
 .note > summary:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
 .note strong { font-weight: 600; white-space: nowrap; }
 .note-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; opacity: .92; }
 .note-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #c9c2b4; }
 .note-preview .note-dot { background: var(--amber-soft); }
+.note-daily .note-dot { background: var(--amber); }
 .note-info .note-dot { background: #9cc9e6; }
 .note-warn .note-dot { background: var(--amber); }
 .note-urgent > summary, .note-urgent > summary:hover { background: var(--rust); border-color: var(--rust); }
@@ -871,9 +874,9 @@ a.prefs-btn { text-decoration: none; }
   .top:has(.notes) #status-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .top:has(.notes) .top-right { gap: 8px; }
   .note:first-child strong { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .note > summary { padding: 5px 9px; gap: 5px; font-size: 12px; }
+  .note > summary, .note > .note-pill { padding: 5px 9px; gap: 5px; font-size: 12px; }
   .note-text { display: none; }
-  .note + .note > summary { padding: 8px; }
+  .note + .note > summary, .note + .note > .note-pill { padding: 8px; }
   .note + .note strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .note-full { left: 12px; right: 12px; width: auto; transform: none; top: calc(100% - 2px); }
 }
