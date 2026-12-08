@@ -73,10 +73,6 @@ cat > /etc/logrotate.d/offsite-backup <<'EOF'
 /var/log/offsite-backup.log { monthly rotate 6 compress missingok notifempty }
 EOF
 
-echo "== 6/6 First backup (a few minutes)"
-/usr/local/bin/offsite-backup && tail -n 20 /var/log/offsite-backup.log
-restic snapshots
-
 if [ "$NEW_PW" = yes ]; then
   echo
   echo "================ SAVE THIS NOW ================"
@@ -89,4 +85,12 @@ if [ "$NEW_PW" = yes ]; then
   echo "Do not paste it into chat or email. Clear the screen after: clear"
   echo "==============================================="
 fi
+
+echo "== 6/6 First backup (a few minutes)"
+if /usr/local/bin/offsite-backup; then
+  tail -n 20 /var/log/offsite-backup.log; restic snapshots
+else
+  echo "First backup FAILED:"; tail -n 20 /var/log/offsite-backup.log; exit 1
+fi
+
 echo "Next: sudo offsite-backup restore-test"

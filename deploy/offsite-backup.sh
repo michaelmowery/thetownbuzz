@@ -56,18 +56,25 @@ copy_buzz_db() {
 }
 
 dump_container_dbs() {
-  # Every running MariaDB/MySQL and Postgres container gets a full logical dump.
-  local name image
+  # Every running MariaDB/MySQL and Postgres server container gets a full logical dump.
+  # Match on the image name without its tag (umami:postgresql-latest is the app, not a
+  # database) and only dump where the dump tool is really inside the container.
+  local name image repo
   while read -r name image; do
-    case "$image" in
-      *mariadb*|*mysql*)
+    repo=${image%%:*}; repo=${repo##*/}
+    case "$repo" in
+      mariadb|mysql|*-mariadb|*-mysql)
+        docker exec "$name" sh -c 'command -v mariadb-dump || command -v mysqldump' >/dev/null 2>&1 \
+          || { log "$name: no dump tool inside, skipped"; continue; }
         docker exec "$name" sh -c '
           pw="${MARIADB_ROOT_PASSWORD:-${MYSQL_ROOT_PASSWORD:-}}"
           bin=$(command -v mariadb-dump || command -v mysqldump)
           exec "$bin" -uroot -p"$pw" --all-databases --single-transaction --routines --events' \
           | gzip > "$STAGE/$name.sql.gz"
         log "$name: mariadb dump ($(du -h "$STAGE/$name.sql.gz" | cut -f1))" ;;
-      *postgres*)
+      postgres|postgresql|postgis|*-postgres|*-postgresql|*-postgis)
+        docker exec "$name" sh -c 'command -v pg_dumpall' >/dev/null 2>&1 \
+          || { log "$name: no pg_dumpall inside, skipped"; continue; }
         docker exec "$name" sh -c 'exec pg_dumpall -U "${POSTGRES_USER:-postgres}"' \
           | gzip > "$STAGE/$name.sql.gz"
         log "$name: postgres dump ($(du -h "$STAGE/$name.sql.gz" | cut -f1))" ;;
