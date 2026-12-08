@@ -1993,8 +1993,8 @@ async function allResourcesPage() {
 route();
 
 // ---------- people ----------
-// Admins and editors with their own sign-in. No email is sent: adding someone gives a
-// one-time setup link to copy and send them. A new link resets a forgotten password.
+// Admins and editors with their own sign-in. Adding someone emails them a one-time setup
+// link (when sending is on) and shows it to copy too. A new link resets a forgotten password.
 function myPasswordCard() {
   const msg = h('p', { class: 'ok-msg small', role: 'status' });
   const err = h('p', { class: 'error', role: 'alert' });
@@ -2032,12 +2032,14 @@ async function myAccountPage() {
 
 const ROLE_WORD = { admin: 'Admin', editor: 'Editor' };
 const STATUS_WORD = { active: 'Signed up', invited: 'Setup link sent', 'link-expired': 'Link expired' };
-function setupLinkBox(url, name) {
+function setupLinkBox(url, person, emailed = false) {
   const input = h('input', { type: 'text', readonly: true, value: url, class: 'grow', onfocus: (e) => e.target.select() });
   const copied = h('span', { class: 'ok-msg small', role: 'status' });
   return h('div', { class: 'card setup-link' },
-    h('h2', {}, `Setup link for ${name}`),
-    h('p', { class: 'small' }, 'Send this to them by text or email. It works once and lasts 7 days. It lets them pick a password, then they sign in with their email.'),
+    h('h2', {}, emailed ? `Setup link emailed to ${person.name}` : `Setup link for ${person.name}`),
+    h('p', { class: 'small' }, emailed
+      ? `We emailed it to ${person.email}. It works once and lasts 7 days. If it doesn't arrive (check spam), copy it below and send it another way.`
+      : "Send this to them by text or email (we couldn't email it from here). It works once and lasts 7 days. It lets them pick a password, then they sign in with their email."),
     h('div', { class: 'row' }, input, h('button', { type: 'button', onclick: async () => {
       try { await navigator.clipboard.writeText(url); copied.textContent = 'Copied.'; } catch { input.select(); copied.textContent = 'Select and copy it.'; }
     } }, 'Copy link'), copied));
@@ -2064,7 +2066,7 @@ async function peoplePage(flash = null) {
         field('Name', h('input', { name: 'name', required: true, maxlength: 80, value: p?.name || '' })),
         field('Email', h('input', { name: 'email', type: 'email', required: true, value: p?.email || '' }), 'They sign in with this.')),
       field('Role', roleSel), townBoxes,
-      h('div', { class: 'row' }, h('button', { type: 'submit' }, p ? 'Save' : 'Add and get setup link'),
+      h('div', { class: 'row' }, h('button', { type: 'submit' }, p ? 'Save' : 'Add and email setup link'),
         h('button', { type: 'button', class: 'secondary', onclick: () => peoplePage() }, 'Cancel')), err);
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -2073,7 +2075,7 @@ async function peoplePage(flash = null) {
         towns: [...f.querySelectorAll('input[name=towns]:checked')].map((x) => x.value) };
       try {
         const r = await api('/people', { person });
-        peoplePage(r.setupUrl ? setupLinkBox(r.setupUrl, r.person.name) : h('p', { class: 'ok-msg' }, `Saved ${r.person.name}.`));
+        peoplePage(r.setupUrl ? setupLinkBox(r.setupUrl, r.person, r.emailed) : h('p', { class: 'ok-msg' }, `Saved ${r.person.name}.`));
       } catch (x) { err.textContent = x.message; }
     });
     return h('div', { class: 'card' }, h('h2', {}, p ? `Edit ${p.name}` : 'Add a person'), f);
@@ -2089,7 +2091,7 @@ async function peoplePage(flash = null) {
     h('span', { class: 'row' },
       h('button', { type: 'button', class: 'secondary small', onclick: () => { slot.replaceChildren(form(p)); slot.scrollIntoView({ behavior: 'smooth' }); } }, 'Edit'),
       h('button', { type: 'button', class: 'secondary small', title: 'For a first sign-in or a forgotten password', onclick: async () => {
-        try { const r = await api('/people/link', { id: p.id }); peoplePage(setupLinkBox(r.setupUrl, p.name)); } catch (x) { alertBox(x.message); }
+        try { const r = await api('/people/link', { id: p.id }); peoplePage(setupLinkBox(r.setupUrl, p, r.emailed)); } catch (x) { alertBox(x.message); }
       } }, p.status === 'active' ? 'Reset password link' : 'New setup link'),
       p.id === me ? null : h('button', { type: 'button', class: 'danger small', onclick: async () => {
         if (!confirm(`Remove ${p.name}? They are signed out right away and can't sign in again.`)) return;
