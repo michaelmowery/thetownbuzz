@@ -497,8 +497,9 @@ async function handleAccount(req, res, url, town) {
   const me = accounts.session(req.headers.cookie);
   const keep = me?.renewed ? { 'Set-Cookie': accountCookie(req, me.token, SESSION_DAYS * 86400) } : {};
   if (route === 'GET /api/account') {
-    if (!me) return reply({ ok: true, open: accounts.open(), signedIn: false });
-    return reply({ ok: true, open: true, signedIn: true, email: me.email, prefs: accounts.prefs(me.userId), devices: accounts.devices(me.userId, me.id) }, 200, keep);
+    if (!me) return reply({ ok: true, open: accounts.open(), signedIn: false, dailyOpen: newsletter.openFor(town) });
+    return reply({ ok: true, open: true, signedIn: true, email: me.email, prefs: accounts.prefs(me.userId), devices: accounts.devices(me.userId, me.id),
+      dailyOpen: newsletter.openFor(town), daily: newsletter.openFor(town) ? newsletter.statusFor(me.email, town.id) : null }, 200, keep);
   }
   if (route === 'GET /api/account/export') {
     if (!me) return reply({ ok: false, error: 'Sign in first' }, 401);
@@ -521,6 +522,10 @@ async function handleAccount(req, res, url, town) {
   if (!me) return reply({ ok: false, error: 'Sign in first' }, 401, { 'Set-Cookie': accountCookie(req, '', 0) });
   if (route === 'POST /api/account/prefs') {
     return reply({ ok: true, prefs: accounts.savePrefs(me.userId, body.prefs, body.mode === 'merge' ? 'merge' : 'set') }, 200, keep);
+  }
+  if (route === 'POST /api/account/daily') {
+    const r = newsletter.setForMember(town, me.email, body.on === true);
+    return r.error ? reply({ ok: false, error: r.error }, 400) : reply({ ok: true, daily: r.status });
   }
   if (route === 'POST /api/account/signout') {
     if (body.everywhere) accounts.signOutAll(me.userId); else accounts.signOut(me.id);

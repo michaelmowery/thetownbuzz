@@ -682,13 +682,19 @@ function compareTable(kind) {
 const panelCompareWeather = () => compareTable('weather');
 const panelCompareLifts = () => compareTable('lifts');
 
-function comparePrefsHtml() {
-  const intro = '<h3 id="prefs-compare">Compare with</h3><p class="prefs-note prefs-lead">Towns shown when you tap the compare icon on Weather or Lifts &amp; Snow.</p>';
+// ---------- towns (Settings): pin and compare in one list ----------
+// Pins are shared with the header picker and thetown.buzz (towns.js, window.BUZZ_PINS);
+// compare picks are this town site's (savedPicks above).
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
+function townsPrefsHtml() {
+  const P = window.BUZZ_PINS;
+  const intro = `<p class="prefs-note prefs-lead">${STAR.replace('<svg', '<svg class="inline-star"')} Pin puts a town first in the town picker on every town site. Compare adds it to the tables behind the compare icon on Weather and Lifts &amp; Snow.</p>`;
   if (!cmp.data) {
     ensureCompare();
     return `${intro}<div class="toggles"><p class="cmp-none">${cmp.error ? "Couldn't load the town list. Try again in a minute." : 'Loading towns…'}</p></div>`;
   }
   const saved = savedPicks();
+  const pins = new Set(P ? P.list() : []);
   const groups = new Map();
   for (const t of cmp.data.towns) {
     const g = t.stateName || 'Other';
@@ -699,49 +705,33 @@ function comparePrefsHtml() {
   const row = (t) => {
     const here = t.id === cmp.data.here;
     const what = t.resorts.length ? t.resorts.map((r) => r.name).join(', ') : 'Weather only';
-    const sub = here ? 'This town · always shown' : [milesText(t), what].filter(Boolean).join(' · ');
-    return `<button class="toggle" role="switch" aria-checked="${isPicked(t, saved)}" data-cmp-town="${esc(t.id)}" data-q="${esc(`${t.name} ${t.state} ${t.stateName}`.toLowerCase())}"${here ? ' disabled' : ''}><span>${esc(t.name)}<small>${esc(sub)}</small></span><i class="switch" aria-hidden="true"></i></button>`;
+    const sub = here ? 'This town' : [milesText(t), what].filter(Boolean).join(' · ');
+    const pinned = pins.has(t.id);
+    return `<div class="town-row" data-q="${esc(`${t.name} ${t.state} ${t.stateName}`.toLowerCase())}">
+      <span>${esc(t.name)}<small>${esc(sub)}</small></span>
+      ${P ? `<button class="town-pin" aria-pressed="${pinned}" data-pin-town="${esc(t.id)}" aria-label="${pinned ? 'Unpin' : 'Pin'} ${esc(t.name)}" title="${pinned ? 'Pinned' : 'Pin'}">${STAR}</button>` : ''}
+      <button class="town-cmp" role="checkbox" aria-checked="${isPicked(t, saved)}" data-cmp-town="${esc(t.id)}"${here ? ' disabled title="Always compared"' : ''}>Compare</button>
+    </div>`;
   };
   const list = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([g, ts]) => `<div data-cmp-group>${showStates ? `<p class="cmp-state">${esc(g)}</p>` : ''}${ts.map(row).join('')}</div>`).join('');
-  const search = cmp.data.towns.length > 8 ? '<input class="cmp-search" type="search" id="cmp-search" placeholder="Search towns" aria-label="Search towns" autocomplete="off">' : '';
-  return `${intro}${search}<div class="toggles">${list}</div>
-    <button class="prefs-reset" data-cmp-reset>Reset to towns within ${cmp.data.nearbyMi} miles</button>`;
-}
-
-// ---------- pinned towns (Settings) ----------
-// Pins are shared with the header picker and thetown.buzz (towns.js, window.BUZZ_PINS).
-function pinPrefsHtml() {
-  const P = window.BUZZ_PINS;
-  if (!P) return '';
-  const intro = '<h3 id="prefs-pins">Pinned towns</h3><p class="prefs-note prefs-lead">Pinned towns come first in the town picker, on every town site. You can also tap the star next to a town in the picker.</p>';
-  if (!cmp.data) {
-    ensureCompare();
-    return `${intro}<div class="toggles"><p class="cmp-none">${cmp.error ? "Couldn't load the town list. Try again in a minute." : 'Loading towns…'}</p></div>`;
-  }
-  const pins = new Set(P.list());
-  const groups = new Map();
-  for (const t of cmp.data.towns) {
-    const g = t.stateName || 'Other';
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(t);
-  }
-  const showStates = groups.size > 1;
-  const row = (t) => `<button class="toggle" role="switch" aria-checked="${pins.has(t.id)}" data-pin-town="${esc(t.id)}" data-q="${esc(`${t.name} ${t.state} ${t.stateName}`.toLowerCase())}"><span>${esc(t.name)}<small>${esc(milesText(t))}</small></span><i class="switch" aria-hidden="true"></i></button>`;
-  const list = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-    .map(([g, ts]) => `<div data-pin-group>${showStates ? `<p class="cmp-state">${esc(g)}</p>` : ''}${ts.map(row).join('')}</div>`).join('');
-  const search = cmp.data.towns.length > 8 ? '<input class="cmp-search" type="search" id="pin-search" placeholder="Search towns" aria-label="Search towns to pin" autocomplete="off">' : '';
+    .map(([g, ts]) => `<div data-town-group>${showStates ? `<p class="cmp-state">${esc(g)}</p>` : ''}${ts.map(row).join('')}</div>`).join('');
+  const search = cmp.data.towns.length > 8 ? '<input class="cmp-search" type="search" id="town-search" placeholder="Search towns" aria-label="Search towns" autocomplete="off">' : '';
   const count = pins.size ? `${pins.size} pinned` : 'None pinned yet';
-  return `${intro}${search}<div class="toggles">${list}</div><p class="prefs-note">${esc(count)}. ${signedIn() ? 'Synced to your account.' : 'Saved on this device.'}</p>`;
+  return `${intro}${search}<div class="toggles town-list">${list}</div>
+    <p class="prefs-note">${esc(count)}. <button class="prefs-reset" data-cmp-reset>Reset Compare to towns within ${cmp.data.nearbyMi} miles</button></p>`;
+}
+/** Redraw Settings and keep the town search as it was. */
+function redrawKeepingSearch() {
+  const q = $('#town-search', panel)?.value || '';
+  const body = $('#panel-body');
+  const top = body.scrollTop;
+  renderPanel();
+  body.scrollTop = top;
+  const box = $('#town-search', panel);
+  if (box && q) { box.value = q; box.dispatchEvent(new Event('input', { bubbles: true })); }
 }
 // A pin changed (here, in the picker, or on another tab's page): redraw Settings if open.
-window.addEventListener('buzz-pins', () => {
-  if (openTile !== 'prefs') return;
-  const q = $('#pin-search', panel)?.value || '';
-  renderPanel();
-  const box = $('#pin-search', panel);
-  if (box && q) { box.value = q; box.dispatchEvent(new Event('input', { bubbles: true })); }
-});
+window.addEventListener('buzz-pins', () => { if (openTile === 'prefs') redrawKeepingSearch(); });
 
 // ---------- preferences ----------
 const THEME_INFO = [
@@ -774,22 +764,25 @@ function accountPrefsHtml() {
   if (!a || !a.loaded || !a.open) return '';
   const msg = `<p class="acct-msg" role="status">${esc(acctUi.msg)}</p>`;
   const dis = acctUi.busy ? ' disabled' : '';
+  const head = '<h3 id="prefs-account">Account</h3>';
   if (a.signedIn) {
     const when = (t) => { const days = Math.floor((Date.now() - t) / 86400e3); return days < 1 ? 'today' : days < 2 ? 'yesterday' : new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
     const devs = (a.devices || []).map((d) => `<li>${esc(d.label)} <small>${d.current ? '(this device)' : `(last used ${esc(when(d.lastSeen))})`}</small></li>`).join('');
-    return `<h3 id="prefs-account">Your account</h3>
-    <p class="prefs-note prefs-lead">Signed in as <strong>${esc(a.email)}</strong>. Your hearts, pinned towns, colors and home-screen choices sync to every device you sign in on.</p>
-    ${devs ? `<p class="acct-devs-title">Signed in on</p><ul class="acct-devs">${devs}</ul>` : ''}
-    <p class="prefs-links">
-      <button class="res-btn" data-acct="signout"${dis}>Sign out</button>
-      ${(a.devices || []).length > 1 ? `<button class="res-btn" data-acct="signout-all"${dis}>Sign out everywhere</button>` : ''}
-      <a class="res-btn" href="/api/account/export" download>Download my data</a>
-    </p>
-    <p class="prefs-links"><button class="acct-delete${acctUi.confirmDelete ? ' armed' : ''}" data-acct="delete"${dis}>${acctUi.confirmDelete ? 'Tap again to delete your account for good' : 'Delete my account'}</button></p>
-    ${msg}`;
+    const manage = acctUi.manage ? `<div class="acct-manage">
+      ${devs ? `<p class="acct-devs-title">Signed in on</p><ul class="acct-devs">${devs}</ul>` : ''}
+      <p class="prefs-links">
+        <button class="res-btn" data-acct="signout"${dis}>Sign out</button>
+        ${(a.devices || []).length > 1 ? `<button class="res-btn" data-acct="signout-all"${dis}>Sign out everywhere</button>` : ''}
+        <a class="res-btn" href="/api/account/export" download>Download my data</a>
+      </p>
+      <p class="prefs-links"><button class="acct-delete${acctUi.confirmDelete ? ' armed' : ''}" data-acct="delete"${dis}>${acctUi.confirmDelete ? 'Tap again to delete your account for good' : 'Delete my account'}</button></p>
+    </div>` : '';
+    return `${head}<div class="toggles"><div class="acct-row"><span>Signed in as <strong>${esc(a.email)}</strong><small>Your settings here sync to every device you sign in on.</small></span>
+      <button class="res-btn" data-acct="manage" aria-expanded="${!!acctUi.manage}">${acctUi.manage ? 'Done' : 'Manage'}</button></div></div>
+      ${manage}${msg}`;
   }
   if (a.step === 'code') {
-    return `<h3 id="prefs-account">Your account</h3>
+    return `${head}
     <p class="prefs-note prefs-lead">We emailed a 6-digit code to <strong>${esc(a.pendingEmail)}</strong>. Type it here, or tap the button in the email. It works for 15 minutes.</p>
     <form class="acct-form" data-acct-form="verify">
       <div class="daily-row"><label class="sr-only" for="acct-code">Code</label>
@@ -799,16 +792,35 @@ function accountPrefsHtml() {
     <p class="prefs-links"><button class="prefs-reset" data-acct="back">Use a different email</button></p>
     ${msg}`;
   }
-  return `<h3 id="prefs-account">Your account</h3>
-    <p class="prefs-note prefs-lead">Sign in to keep your hearts, pinned towns, colors and home-screen choices on every phone and computer you use. No password: we email you a code.</p>
+  if (!acctUi.form) {
+    return `${head}<div class="toggles"><div class="acct-row"><span>Not signed in<small>Sign in to keep your hearts, pinned towns and settings on every device. No password needed.</small></span>
+      <button class="push-btn" data-acct="form">Sign in</button></div></div>${msg}`;
+  }
+  return `${head}
+    <p class="prefs-note prefs-lead">Type your email and we'll send you a 6-digit code. No password needed. Without an account, everything stays on this device. <a href="/privacy">Privacy</a></p>
     <form class="acct-form" data-acct-form="start">
       <div class="daily-row"><label class="sr-only" for="acct-email">Email</label>
         <input id="acct-email" name="email" type="email" autocomplete="email" placeholder="you@example.com" value="${esc(acctUi.email || '')}" required>
         <button class="push-btn" type="submit"${dis}>${acctUi.busy ? 'Sending…' : 'Email me a code'}</button></div>
       <input class="sr-only" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
     </form>
-    <p class="prefs-note">Optional. Without an account, everything stays saved on this device. <a href="/privacy">Privacy</a></p>
     ${msg}`;
+}
+// The Daily Buzz for this town: a switch when signed in (the address is already proven),
+// otherwise a link to the sign-up page with its confirm email.
+function dailyPrefsHtml() {
+  const a = A()?.state();
+  if (!a?.loaded || !a.dailyOpen) return '';
+  const town = document.body.dataset.townName || 'this town';
+  if (a.signedIn) {
+    const on = a.daily === 'active';
+    const note = a.daily === 'blocked' ? "Our emails to this address didn't get through, so we stopped. Email feedback@thetown.buzz to turn it back on."
+      : on ? `Every morning to ${a.email}. Every email has a one-click unsubscribe.` : `A short morning email about ${town}: alerts, weather, roads, snow and today's events.`;
+    return `<button class="toggle" role="switch" aria-checked="${on}" data-daily${acctUi.busy || a.daily === 'blocked' ? ' disabled' : ''}>
+      <span>Daily Buzz email<small>${esc(note)}</small></span><i class="switch" aria-hidden="true"></i></button>`;
+  }
+  return `<div class="acct-row"><span>Daily Buzz email<small>A short morning email about ${esc(town)}. Sign in above to turn it on with one tap.</small></span>
+    <a class="res-btn" href="/daily">Sign up</a></div>`;
 }
 async function accountAction(fn, after = '') {
   acctUi.busy = true; acctUi.msg = ''; renderPanel();
@@ -823,27 +835,36 @@ window.addEventListener('buzz-synced', () => {
   if (openTile === 'prefs') renderPanel();
 });
 
+const PREFS_SECTIONS = [['prefs-account', 'Account'], ['prefs-notify', 'Notifications'], ['prefs-look', 'Look'], ['prefs-home', 'Home screen'], ['prefs-towns', 'Towns'], ['prefs-help', 'Help']];
 function panelPrefs() {
   const cur = currentTheme();
   const { townDefault } = themeInfo();
   const town = document.body.dataset.townName || 'this town';
-  return `${accountPrefsHtml()}${pushPrefsHtml()}
-    <h3>Color theme</h3>
-    <p class="prefs-note prefs-lead">Each town has its own colors so you can tell them apart. Your pick here is for ${esc(town)} only.</p>
-    <div class="themes" role="radiogroup" aria-label="Color theme">${THEME_INFO.map(([id, name, desc]) => `
-      <button class="theme-opt" role="radio" aria-checked="${id === cur}" data-theme="${id}">
-        <span class="swatch sw-${id}"><i></i><i></i><i></i></span><b>${esc(name)}</b><small>${esc(id === townDefault ? `${town}'s colors` : desc)}</small></button>`).join('')}</div>
-    <p class="prefs-note">Road and alert colors stay the same in every theme. Dark mode follows your phone's setting.</p>
-    <h3>Show on the home screen</h3>
+  const where = signedIn() ? 'Synced to your account.' : 'Saved on this device.';
+  const account = accountPrefsHtml();
+  const jump = PREFS_SECTIONS.filter(([id]) => id !== 'prefs-account' || account)
+    .map(([id, label]) => `<button class="prefs-jump-btn" data-jump="${id}">${esc(label)}</button>`).join('');
+  const nameOf = (id) => THEME_INFO.find((x) => x[0] === id)?.[1] || id;
+  return `<nav class="prefs-jump" aria-label="Settings sections">${jump}</nav>
+    ${account}
+    <h3 id="prefs-notify">Notifications</h3>
+    <div class="toggles notify-list">${pushPrefsHtml()}${dailyPrefsHtml()}</div>
+    <h3 id="prefs-look">Look</h3>
+    <div class="swatches" role="radiogroup" aria-label="Color theme">${THEME_INFO.map(([id, name]) => `
+      <button class="swatch-opt" role="radio" aria-checked="${id === cur}" data-theme="${id}"><span class="swatch sw-${id}"><i></i><i></i><i></i></span><b>${esc(name)}</b></button>`).join('')}</div>
+    <p class="prefs-note">For ${esc(town)} only (its own colors are ${esc(nameOf(townDefault))}). Road and alert colors never change, and dark mode follows your device.</p>
+    <h3 id="prefs-home">Home screen</h3>
+    <p class="prefs-sub">Tiles</p>
     <div class="toggles">${SHOW_OPTS.map(toggleHtml).join('')}</div>
-    ${pinPrefsHtml()}
-    ${comparePrefsHtml()}
-    <h3>Topics in the live feed</h3>
+    <p class="prefs-sub">Topics in the live feed</p>
     <div class="toggles">${FEED_OPTS.map(toggleHtml).join('')}</div>
-    <p class="prefs-note">Emergency and weather warnings in the red banner always show. ${signedIn() ? 'Everything here syncs to your account.' : 'Everything here is saved on this device only.'}</p>
-    <h3>Feedback</h3>
+    <p class="prefs-note">Emergency and weather warnings in the red banner always show. ${where}</p>
+    <h3 id="prefs-towns">Towns</h3>
+    ${townsPrefsHtml()}
+    <h3 id="prefs-help">Help</h3>
     <p class="prefs-links"><a class="push-btn" href="${esc(document.body.dataset.feedbackUrl || '')}">Send feedback</a>
-      <a class="res-btn" href="${esc(document.body.dataset.supportUrl || '')}">Report a problem</a></p>
+      <a class="res-btn" href="${esc(document.body.dataset.supportUrl || '')}">Report a problem</a>
+      <a class="res-btn" href="/privacy">Privacy</a></p>
     <p class="prefs-note">Ideas, a missing place or something that bugs you: we read every one.</p>`;
 }
 const SHOW_OPTS = [
@@ -932,10 +953,21 @@ panel.addEventListener('click', (e) => {
   const f = e.target.closest('[data-filter]');
   if (f) { closePanel(); if (state.filter !== f.dataset.filter) setFilter(f.dataset.filter); return; }
   if (e.target.closest('[data-push]')) return togglePush();
+  const dl = e.target.closest('[data-daily]');
+  if (dl && A() && !dl.disabled) return accountAction(() => A().setDaily(dl.getAttribute('aria-checked') !== 'true'));
+  const jb = e.target.closest('[data-jump]');
+  if (jb) {
+    const h = document.getElementById(jb.dataset.jump);
+    const body = $('#panel-body');
+    if (h) body.scrollTo({ top: h.offsetTop - body.offsetTop - 8, behavior: 'smooth' });
+    return;
+  }
   const ac = e.target.closest('[data-acct]');
   if (ac && A()) {
     const what = ac.dataset.acct;
     if (what === 'back') { acctUi.msg = ''; acctUi.code = ''; return A().back(); }
+    if (what === 'manage') { acctUi.manage = !acctUi.manage; acctUi.confirmDelete = false; acctUi.msg = ''; return renderPanel(); }
+    if (what === 'form') { acctUi.form = true; renderPanel(); return $('#acct-email', panel)?.focus(); }
     if (what === 'signout') return accountAction(() => A().signOut(false), 'Signed out. Your settings stay on this device.');
     if (what === 'signout-all') return accountAction(() => A().signOut(true), 'Signed out on every device.');
     if (what === 'delete') {
@@ -963,25 +995,21 @@ panel.addEventListener('click', (e) => {
     $('#panel-title').textContent = CATEGORY_LABEL.prefs;
     history.replaceState({ panel: 'prefs' }, '');
     renderPanel();
-    const h = document.getElementById('prefs-compare');
+    const h = document.getElementById('prefs-towns');
     const body = $('#panel-body');
     if (h) body.scrollTop = h.offsetTop - body.offsetTop - 8;
     return;
   }
-  const pt = e.target.closest('.toggle[data-pin-town]');
-  if (pt) { window.BUZZ_PINS?.set(pt.dataset.pinTown, pt.getAttribute('aria-checked') !== 'true'); return; }
+  const pt = e.target.closest('.town-pin[data-pin-town]');
+  if (pt) { window.BUZZ_PINS?.set(pt.dataset.pinTown, pt.getAttribute('aria-pressed') !== 'true'); return; }
   const ct = e.target.closest('[data-cmp-town]');
   if (ct && !ct.disabled) {
     setPicked(ct.dataset.cmpTown, ct.getAttribute('aria-checked') !== 'true');
-    const q = $('#cmp-search', panel)?.value || '';
-    renderPanel();
-    const box = $('#cmp-search', panel);
-    if (box && q) { box.value = q; box.dispatchEvent(new Event('input', { bubbles: true })); }
-    return;
+    return redrawKeepingSearch();
   }
-  if (e.target.closest('[data-cmp-reset]')) { resetPicks(); return renderPanel(); }
+  if (e.target.closest('[data-cmp-reset]')) { resetPicks(); return redrawKeepingSearch(); }
   const th = e.target.closest('[data-theme]');
-  if (th) { setTheme(th.dataset.theme); return renderPanel(); }
+  if (th) { setTheme(th.dataset.theme); return redrawKeepingSearch(); }
   const nav = e.target.closest('[data-cal]');
   if (nav) { calOffset = Math.max(0, calOffset + Number(nav.dataset.cal)); return renderPanel(); }
   const day = e.target.closest('[data-day]');
@@ -1010,16 +1038,10 @@ panel.addEventListener('input', (e) => {
   // Keep what's typed if the panel redraws (town list loading, sync arriving).
   if (e.target.id === 'acct-email') { acctUi.email = e.target.value; return; }
   if (e.target.id === 'acct-code') { acctUi.code = e.target.value; return; }
-  if (e.target.id === 'pin-search') {
-    const q = e.target.value.trim().toLowerCase();
-    panel.querySelectorAll('.toggle[data-pin-town]').forEach((b) => { b.hidden = !!q && !b.dataset.q.includes(q); });
-    panel.querySelectorAll('[data-pin-group]').forEach((g) => { g.hidden = !g.querySelector('[data-pin-town]:not([hidden])'); });
-    return;
-  }
-  if (e.target.id !== 'cmp-search') return;
+  if (e.target.id !== 'town-search') return;
   const q = e.target.value.trim().toLowerCase();
-  panel.querySelectorAll('[data-cmp-town]').forEach((b) => { b.hidden = !!q && !b.dataset.q.includes(q); });
-  panel.querySelectorAll('[data-cmp-group]').forEach((g) => { g.hidden = !g.querySelector('[data-cmp-town]:not([hidden])'); });
+  panel.querySelectorAll('.town-row').forEach((b) => { b.hidden = !!q && !b.dataset.q.includes(q); });
+  panel.querySelectorAll('[data-town-group]').forEach((g) => { g.hidden = !g.querySelector('.town-row:not([hidden])'); });
 });
 window.addEventListener('popstate', () => { if (panel.open) closePanel(true); });
 
@@ -1086,13 +1108,12 @@ function pushPrefsHtml() {
   const { mode, detail, busy } = push;
   const note = busy || PUSH_TEXT[mode] + (detail ? ` (${detail})` : '');
   if (mode === 'ios' || mode === 'unsupported') {
-    return `<h3>Alerts</h3><p class="prefs-note push-note">${esc(note)}</p>`;
+    return `<div class="acct-row"><span>Push alerts<small class="push-note">${esc(note)}</small></span></div>`;
   }
   const on = mode === 'on';
   const cls = ['blocked', 'dismissed', 'error'].includes(mode) && !busy ? ' warn' : '';
-  return `<h3>Alerts</h3>
-    <div class="toggles"><button class="toggle" role="switch" aria-checked="${on}" data-push${busy || mode === 'loading' ? ' disabled' : ''}>
-      <span>Push alerts on this device<small class="push-status${cls}" aria-live="polite">${esc(note)}</small></span><i class="switch" aria-hidden="true"></i></button></div>`;
+  return `<button class="toggle" role="switch" aria-checked="${on}" data-push${busy || mode === 'loading' ? ' disabled' : ''}>
+      <span>Push alerts on this device<small class="push-status${cls}" aria-live="polite">${esc(note)}</small></span><i class="switch" aria-hidden="true"></i></button>`;
 }
 
 // Chrome can hold the permission prompt behind a small address-bar chip, leaving
