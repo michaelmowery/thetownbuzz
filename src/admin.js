@@ -705,6 +705,10 @@ export function serverSettings(env = {}, info = {}) {
       shown('Replies go to', 'EMAIL_REPLY_TO', 'feedback@thetown.buzz'),
       shown('Mailing address', 'EMAIL_POSTAL_ADDRESS', '', 'Printed in every daily email (US law). Daily emails don\u2019t go out without it.'),
       secret('Webhook signing secret', 'RESEND_WEBHOOK_SECRET', 'From Resend > Webhooks (starts with whsec_). Lets Resend tell us about bounces and spam complaints.'),
+      shown('Sending limit per day', 'EMAIL_DAILY_LIMIT', '100', 'Your Resend plan’s daily limit. Confirm emails always leave room for the dailies.'),
+      shown('Confirm emails per day', 'EMAIL_CONFIRM_DAILY_MAX', '30', 'Most sign-up confirm emails sent in one day, so bots can’t use up the sending limit.'),
+      shown('Bot check site key (Cloudflare Turnstile)', 'TURNSTILE_SITE_KEY', '', 'Optional. With the secret key below, sign-ups get an invisible bot check.'),
+      secret('Bot check secret key', 'TURNSTILE_SECRET_KEY', 'Optional. From Cloudflare > Turnstile.'),
     ] },
     { title: 'Push alerts', items: [
       fact('Push alerts', info.push ? 'On' : 'Off'),

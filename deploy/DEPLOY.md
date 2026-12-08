@@ -62,7 +62,15 @@ RESEND_API_KEY=re_...              # Resend > API Keys: Sending access, domain d
 EMAIL_POSTAL_ADDRESS=...           # mailing address printed in every daily email (required to send)
 RESEND_WEBHOOK_SECRET=whsec_...    # Resend > Webhooks > the endpoint below > Signing secret
 # optional: EMAIL_FROM (buzz@daily.thetown.buzz), EMAIL_REPLY_TO (feedback@thetown.buzz)
+# optional: EMAIL_DAILY_LIMIT (100, the Resend plan), EMAIL_CONFIRM_DAILY_MAX (30)
+# optional bot check, only if bots show up: TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY
+#   (Cloudflare > Turnstile, widget mode Invisible/Managed, hostnames telluride.buzz + thetown.buzz)
 ```
+
+Sign-up abuse limits (src/newsletter.js): hidden bot-trap field and a minimum fill time;
+5 tries per IP per 10 minutes and 10 a day; one confirm email per address per 10 minutes and
+3 in all until it confirms; 15 confirm emails an hour and EMAIL_CONFIRM_DAILY_MAX a day, and
+never more than the daily limit minus what the active subscribers' dailies need.
 
 Webhook: in Resend > Webhooks, add `https://telluride.buzz/api/email/resend` with the
 events email.bounced, email.complained and email.suppressed. Per-town on/off, send time,
