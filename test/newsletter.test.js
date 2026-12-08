@@ -206,3 +206,55 @@ test('privacy policy covers the email before it ships', () => {
   assert.match(p, /Resend/);
   assert.doesNotMatch(p, /If we add email sign-up/);
 });
+
+test('sign-up abuse limits: per address, per IP, per day, and room kept for the dailies', async () => {
+  // Per address: at most 3 confirm emails, 10 minutes apart, until it confirms.
+  let { sender, nl, tick } = setup();
+  for (let i = 0; i < 5; i++) { await nl.subscribe(town, { email: 'victim@x.co' }, `9.9.9.${i}`); tick(11 * 60e3); }
+  assert.equal(sender.sent.length, 3);
+  tick(8 * 86400e3); // the old link has expired: a fresh start
+  await nl.subscribe(town, { email: 'victim@x.co' }, '9.9.8.1');
+  assert.equal(sender.sent.length, 4);
+
+  // Per IP: 5 tries in 10 minutes, 10 a day.
+  ({ sender, nl, tick } = setup());
+  const tries = [];
+  for (let i = 0; i < 6; i++) tries.push((await nl.subscribe(town, { email: `p${i}@x.co` }, '7.7.7.7')).status);
+  assert.deepEqual(tries.slice(-1), [429]);
+  tick(11 * 60e3);
+  for (let i = 0; i < 5; i++) await nl.subscribe(town, { email: `q${i}@x.co` }, '7.7.7.7');
+  assert.equal((await nl.subscribe(town, { email: 'r@x.co' }, '7.7.7.7')).status, 429); // 10 a day used
+
+  // Per day: the cap counts across restarts, and active subscribers' dailies keep their room.
+  ({ sender, nl, tick } = setup({ env: { EMAIL_POSTAL_ADDRESS: '1 Main St', EMAIL_CONFIRM_DAILY_MAX: '3', EMAIL_DAILY_LIMIT: '100' } }));
+  let last;
+  for (let i = 0; i < 4; i++) last = await nl.subscribe(town, { email: `d${i}@x.co` }, `6.6.6.${i}`);
+  assert.equal(sender.sent.length, 3);
+  assert.equal(last.status, 502);
+  assert.match(last.error, /tomorrow/);
+  tick(86400e3);
+  assert.equal((await nl.subscribe(town, { email: 'next@x.co' }, '6.6.5.1')).ok, true);
+
+  const s2 = setup({ env: { EMAIL_POSTAL_ADDRESS: '1 Main St', EMAIL_DAILY_LIMIT: '8' } }); // 8 - 5 headroom = 3
+  for (let i = 0; i < 3; i++) {
+    await s2.nl.subscribe(town, { email: `a${i}@x.co` }, `5.5.5.${i}`);
+    s2.nl.confirm(tokenFrom(s2.sender.sent.at(-1), '/email/confirm'));
+  }
+  assert.equal((await s2.nl.subscribe(town, { email: 'z@x.co' }, '5.5.4.1')).status, 502); // 3 active: no room left today
+});
+
+test('Turnstile: off unless both keys are set; checked with Cloudflare when on', async () => {
+  assert.equal(setup().nl.turnstileSiteKey(), '');
+  const db = openDb(':memory:');
+  const sender = createLogSender({ log: {} });
+  const calls = [];
+  const fetchImpl = async (url, opts) => { calls.push(String(opts.body)); return { json: async () => ({ success: opts.body.get('response') === 'good' }) }; };
+  const nl = createNewsletter({ db, sender, env: { TURNSTILE_SITE_KEY: 'site', TURNSTILE_SECRET_KEY: 'sec' }, log: {}, getTowns: () => [town], now: () => T0, getData: () => data, allowLogOnly: true, fetchImpl });
+  assert.equal(nl.turnstileSiteKey(), 'site');
+  assert.equal((await nl.subscribe(town, { email: 'a@b.co' }, '1.1.1.1')).status, 400); // no token: not even a call
+  assert.equal((await nl.subscribe(town, { email: 'a@b.co', turnstile: 'bad' }, '1.1.1.1')).status, 400);
+  assert.equal((await nl.subscribe(town, { email: 'a@b.co', turnstile: 'good' }, '1.1.1.1')).ok, true);
+  assert.equal(calls.length, 2);
+  assert.match(calls[1], /secret=sec/);
+  assert.equal(sender.sent.length, 1);
+});
