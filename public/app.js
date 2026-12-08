@@ -230,6 +230,107 @@ function postHtml(p, { featured = false } = {}) {
   </li>`;
 }
 
+// ---------- send to a friend ----------
+// "Enjoying the Buzz?" Three quiet ways to pass the town's site along: "Send to a friend"
+// in the round account menu, a footer link, and one small card in the Live feed. The card
+// shows only from the 3rd day someone visits, never while an emergency alert is
+// up, and never on a filtered feed. "Not now" hides it for 30 days; a second "Not now" or
+// any share hides it for good. Phones get the system share sheet (Web Share API); where
+// there is none, the link is copied. Clicks are counted in Umami (share-open, share-done,
+// share-card-shown, share-card-dismiss), with nothing personal.
+const SHARE_KEY = 'buzz-share';
+const SHARE_DAYS = 3;
+const SHARE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M6 12H5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-1"/></svg>';
+const shareGet = () => { try { return JSON.parse(localStorage.getItem(SHARE_KEY)) || {}; } catch { return {}; } };
+const shareSet = (s) => { try { localStorage.setItem(SHARE_KEY, JSON.stringify(s)); } catch { /* storage blocked */ } };
+const shareTrack = (name, data) => window.buzzTrack?.(name, data);
+(() => {
+  // Count the days this device has opened this town (once per calendar day).
+  const s = shareGet();
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: TZ });
+  if (s.last !== today) { s.days = (s.days || 0) + 1; s.last = today; shareSet(s); }
+})();
+const siteName = () => document.body.dataset.site || document.title.split(':')[0];
+const townName = () => document.body.dataset.townName || 'town';
+
+/** The town's home page, tagged so Umami can count visits that came from a share. */
+function shareUrl() { return `${location.origin}/?utm_source=share`; }
+
+let toastTimer = null;
+function shareToast(msg) {
+  let t = $('#share-toast');
+  if (!t) {
+    t = document.createElement('div');
+    t.id = 'share-toast';
+    t.className = 'share-toast';
+    t.setAttribute('role', 'status');
+    document.body.append(t);
+  }
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3600);
+}
+
+async function shareBuzz(where) {
+  const url = shareUrl();
+  const data = { title: siteName(), text: `${townName()} news, weather, roads and snow, live in one place. Thought you'd like it:`, url };
+  shareTrack('share-open', { where });
+  const done = (method) => {
+    shareTrack('share-done', { where, method });
+    shareSet({ ...shareGet(), shared: Date.now() });
+    $('#share-card')?.remove();
+  };
+  if (navigator.share && (!navigator.canShare || navigator.canShare(data))) {
+    try { await navigator.share(data); return done('native'); } catch (e) {
+      if (e?.name === 'AbortError') return; // closed the share sheet
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url.replace('?utm_source=share', ''));
+    shareToast('Link copied. Paste it into a text or email to a friend.');
+    done('copy');
+  } catch {
+    // No clipboard either (old browser, blocked): open an email instead.
+    location.href = `mailto:?subject=${encodeURIComponent(siteName())}&body=${encodeURIComponent(`${data.text} ${url}`)}`;
+    done('email');
+  }
+}
+
+function shareCardWanted() {
+  const s = shareGet();
+  if (s.shared || (s.no || 0) >= 2 || (s.snooze || 0) > Date.now()) return false;
+  if ((s.days || 0) < SHARE_DAYS || state.filter) return false;
+  if ((state.data?.alerts || []).some((a) => a.severity >= 3)) return false; // never during an emergency
+  return true;
+}
+/** Puts the card after the 5th post of the drawn feed (redrawn feeds get it back in place). */
+function placeShareCard(list) {
+  const posts = list.querySelectorAll(':scope > li.post');
+  if (posts.length < 6 || !shareCardWanted()) return;
+  const first = !shareCardWanted.seen;
+  shareCardWanted.seen = true;
+  posts[4].insertAdjacentHTML('afterend', `<li class="share-card" id="share-card">
+    <span class="share-bee" aria-hidden="true">🐝</span>
+    <div class="share-text"><b>Enjoying the Buzz?</b><span>Send ${esc(siteName())} to a friend who'd like it.</span></div>
+    <div class="share-actions"><button type="button" class="share-go" data-share="card">${SHARE_SVG}<span>Send to a friend</span></button>
+    <button type="button" class="share-no" data-share-no>Not now</button></div>
+  </li>`);
+  if (first) shareTrack('share-card-shown', { day: shareGet().days || 0 });
+}
+document.addEventListener('click', (e) => {
+  const go = e.target.closest('[data-share]');
+  if (go) { e.preventDefault(); return shareBuzz(go.dataset.share); }
+  if (e.target.closest('[data-share-no]')) {
+    const s = shareGet();
+    s.no = (s.no || 0) + 1;
+    s.snooze = Date.now() + 30 * 86400e3;
+    shareSet(s);
+    shareTrack('share-card-dismiss', { times: s.no });
+    $('#share-card')?.remove();
+  }
+});
+
 // ---------- show / hide (Preferences) ----------
 const HIDE_KEY = 'buzz-hide';
 function hidden() { return new Set((document.documentElement.dataset.hide || '').split(' ').filter(Boolean)); }
@@ -256,6 +357,7 @@ function renderFeed(items, fresh = null) {
     return fresh?.has(p.id) ? html.replace('<li class="post ', '<li class="post is-new ') : html;
   }).join('')
     : `<li class="empty">${items.length ? 'Nothing here from the topics you chose. Change them in Preferences.' : 'No posts yet. New items appear here as sources update.'}</li>`;
+  placeShareCard(el);
   $('#more').hidden = items.length < 40;
 }
 
@@ -956,6 +1058,7 @@ const ME_ICONS = {
   settings: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
   account: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="9" rx="1.5"/><path d="M7 18h5M18 9h3v10h-3z"/></svg>',
   out: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg>',
+  share: SHARE_SVG,
 };
 /** "jane.doe@x.com" -> "JD", "michael@x.com" -> "M". */
 function initialsOf(email) {
@@ -980,13 +1083,13 @@ function meMenuHtml() {
   if (a?.signedIn) {
     return `<div class="me-head"><span class="me-avatar" aria-hidden="true">${esc(initialsOf(a.email))}</span>
       <span><b>Signed in</b><small>${esc(a.email)}</small></span></div>
-      ${item('settings', 'settings', 'Settings')}${item('account', 'account', 'Account &amp; devices')}
+      ${item('settings', 'settings', 'Settings')}${item('account', 'account', 'Account &amp; devices')}${item('share', 'share', 'Send to a friend')}
       <div class="me-sep" role="separator"></div>${item('signout', 'out', 'Sign out')}`;
   }
   return `<div class="me-head"><span class="me-avatar guest" aria-hidden="true">${PERSON_SVG}</span>
       <span><b>Not signed in</b><small>Keep your hearts, pinned towns and colors on every device. No password.</small></span></div>
     <button class="me-signin" role="menuitem" data-me="signin">Sign in</button>
-    ${item('settings', 'settings', 'Settings')}`;
+    ${item('settings', 'settings', 'Settings')}${item('share', 'share', 'Send to a friend')}`;
 }
 function setMe(open) {
   meMenu.hidden = !open;
@@ -1014,6 +1117,7 @@ meMenu.addEventListener('click', (e) => {
   if (what === 'settings') return openPanel('prefs');
   if (what === 'signin') { window.umami?.track?.('account-menu-signin'); return openAccount(true); }
   if (what === 'account') return openAccount(false);
+  if (what === 'share') return shareBuzz('menu');
   if (what === 'signout') return accountAction(() => A().signOut(false), 'Signed out. Your settings stay on this device.');
 });
 document.addEventListener('click', (e) => { if (!meMenu.hidden && !meMenu.contains(e.target) && !meBtn.contains(e.target)) setMe(false); });

@@ -63,6 +63,11 @@ test('the email: alerts, weather, roads, snow, today only, recent stories, escap
   assert.match(m.html, /123 Main St/);
   assert.match(m.html, /%%UNSUBSCRIBE_URL%%/);
   assert.match(m.text, /Sunrise 7:12 AM · sunset 4:47 PM · Waning gibbous/);
+  // Send-to-a-friend line: a mailto with the sign-up page, never the reader's unsubscribe link.
+  assert.match(m.html, /Enjoying the Buzz\? <a href="mailto:\?subject=/);
+  assert.match(m.html, /\/daily/);
+  assert.doesNotMatch(m.html.match(/href="mailto:[^"]*"/)[0], /UNSUBSCRIBE/);
+  assert.match(m.text, /Enjoying the Buzz\? Send it to a friend\. They can sign up at https?:\/\/\S+\/daily/);
   assert.equal(digestContent(town, {}, T0), null);
 });
 

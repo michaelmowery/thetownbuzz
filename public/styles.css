@@ -1346,3 +1346,29 @@ main.daily form[method=post] .push-btn { padding: 11px 20px; font-size: 15px; }
 .prefs-note .prefs-reset { margin: 0; padding: 0; }
 .notify-list > * + * { border-top: 1px solid var(--line); }
 .prefs-jump { border-bottom: 1px solid transparent; }
+
+/* ---------- send to a friend (card in the Live feed, toast) ---------- */
+.share-card { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); box-shadow: var(--shadow); }
+.share-bee { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--amber-soft); font-size: 20px; }
+.share-text { flex: 1 1 180px; min-width: 0; }
+.share-text b { display: block; font: 700 15.5px/1.3 var(--slab); }
+.share-text span { display: block; color: var(--ink-2); font-size: 13.5px; line-height: 1.35; }
+.share-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.share-go { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border: 0; border-radius: 999px; cursor: pointer;
+  background: var(--forest); color: #f6efe2; font: 600 14px var(--sans); }
+.share-go:hover { background: var(--forest-2); }
+.share-go svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.share-no { padding: 8px 10px; border: 0; background: transparent; color: var(--ink-2); font: 500 13.5px var(--sans); cursor: pointer; border-radius: 999px; }
+.share-no:hover { background: var(--cream); color: var(--ink); }
+.share-go:focus-visible, .share-no:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+@media (prefers-color-scheme: dark) {
+  .share-go { background: var(--amber); color: #2a2620; }
+  .share-go:hover { background: var(--amber); filter: brightness(1.08); }
+}
+@media (min-width: 1100px) { .feed > .share-card { margin: 0; align-self: stretch; align-content: center; } }
+.share-toast { position: fixed; left: 50%; bottom: 22px; z-index: 60; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+  max-width: calc(100vw - 32px); padding: 11px 18px; border-radius: 999px; background: #2a2620; color: #f6efe2; font: 500 14px var(--sans);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .25); transition: opacity .2s, transform .2s; }
+.share-toast.show { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { .share-toast { transition: none; } }
