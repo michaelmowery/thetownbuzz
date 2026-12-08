@@ -130,9 +130,12 @@ const admin = createAdmin({
       const last = fs.readdirSync(path.join(DATA_DIR, 'backups')).filter((f) => /^buzz-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort().pop();
       if (last) lastBackup = last.slice(5, 15);
     } catch { /* none yet */ }
+    // Written by the off-site backup on the host (deploy/offsite-backup.sh).
+    let offsite = null;
+    try { offsite = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'offsite-status.json'), 'utf8')); } catch { /* not set up */ }
     return {
       demo: DEMO, analytics: analytics.enabled, push: !!vapid, pushSubscribers: db.countSubscriptions(),
-      lastBackup,
+      lastBackup, offsite,
       uptimeSec: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1048576), node: process.version, build: buildInfo,
     };
   },

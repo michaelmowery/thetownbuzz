@@ -70,10 +70,10 @@ preview and test sends: admin > Email. Free plan limit: 100 emails a day, 3,000 
 
 ## Backups
 
-- In-app: nightly SQLite copy in `/opt/telluride-buzz/data/backups/` (7 days). Back up `data/vapid.json` too.
-- Off-box (still to decide): turn on Hetzner Backups for the server (daily, 7 kept,
-  about 20% of the server price), or copy `data/backups/` nightly to Ajax or Palmyra.
-  The database only holds re-fetchable feed data, so losing it costs history, not content.
+- In-app: nightly SQLite copy in `/opt/telluride-buzz/data/backups/` (7 days).
+- Hetzner Backups: whole-server images, 7 daily.
+- Off-site: encrypted restic copy of all databases and `/opt` to a Hetzner Storage Box in
+  Helsinki, nightly. Setup, restore test and restore steps: [BACKUPS.md](BACKUPS.md).
 
 ## Roll back / remove
 
