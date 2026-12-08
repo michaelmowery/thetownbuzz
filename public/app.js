@@ -945,7 +945,90 @@ function closePanel(fromHistory = false) {
 document.querySelectorAll('.tile-expand').forEach((b) => b.addEventListener('click', () => openPanel(b.dataset.open)));
 document.querySelectorAll('.tile-compare').forEach((b) => b.addEventListener('click', () => openPanel(`compare-${b.dataset.compare}`)));
 $('#panel-close').addEventListener('click', () => closePanel());
-$('#prefs-btn').addEventListener('click', () => openPanel('prefs'));
+// ---------- round account button (upper right) ----------
+// Signed out: a person icon; its menu offers Sign in and Settings. Signed in: the person's
+// initials in a circle; its menu shows who's signed in, Settings, Account & devices, Sign out.
+// If accounts are off on the server, the button just opens Settings, like the old gear.
+const meBtn = $('#prefs-btn');
+const meMenu = $('#me-menu');
+const PERSON_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.6"/><path d="M5 19.5c.9-3.4 3.7-5.2 7-5.2s6.1 1.8 7 5.2"/></svg>';
+const ME_ICONS = {
+  settings: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
+  account: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="13" height="9" rx="1.5"/><path d="M7 18h5M18 9h3v10h-3z"/></svg>',
+  out: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg>',
+};
+/** "jane.doe@x.com" -> "JD", "michael@x.com" -> "M". */
+function initialsOf(email) {
+  const parts = String(email || '').split('@')[0].split(/[._\-+\d]+/).filter(Boolean);
+  return (parts.length > 1 ? parts[0][0] + parts[1][0] : (parts[0] || '?')[0]).toUpperCase();
+}
+function drawMe() {
+  const a = A()?.state();
+  const on = !!a?.signedIn;
+  meBtn.classList.toggle('signed-in', on);
+  const ini = $('#me-initials');
+  ini.hidden = !on;
+  ini.textContent = on ? initialsOf(a.email) : '';
+  const label = on ? `Account: signed in as ${a.email}` : a?.open ? 'Sign in and settings' : 'Settings';
+  meBtn.setAttribute('aria-label', label);
+  meBtn.title = on ? a.email : a?.open ? 'Sign in' : 'Settings';
+  if (!meMenu.hidden) meMenu.innerHTML = meMenuHtml();
+}
+function meMenuHtml() {
+  const a = A()?.state();
+  const item = (act, icon, text) => `<button class="me-item" role="menuitem" data-me="${act}">${ME_ICONS[icon]}<span>${text}</span></button>`;
+  if (a?.signedIn) {
+    return `<div class="me-head"><span class="me-avatar" aria-hidden="true">${esc(initialsOf(a.email))}</span>
+      <span><b>Signed in</b><small>${esc(a.email)}</small></span></div>
+      ${item('settings', 'settings', 'Settings')}${item('account', 'account', 'Account &amp; devices')}
+      <div class="me-sep" role="separator"></div>${item('signout', 'out', 'Sign out')}`;
+  }
+  return `<div class="me-head"><span class="me-avatar guest" aria-hidden="true">${PERSON_SVG}</span>
+      <span><b>Not signed in</b><small>Keep your hearts, pinned towns and colors on every device. No password.</small></span></div>
+    <button class="me-signin" role="menuitem" data-me="signin">Sign in</button>
+    ${item('settings', 'settings', 'Settings')}`;
+}
+function setMe(open) {
+  meMenu.hidden = !open;
+  meBtn.setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  meMenu.innerHTML = meMenuHtml();
+  meMenu.querySelector('[role="menuitem"]')?.focus({ preventScroll: true });
+}
+// Open Settings at its Account section (the sign-in form, or Manage opened).
+function openAccount(signin) {
+  if (signin) { acctUi.form = true; acctUi.msg = ''; } else acctUi.manage = true;
+  openPanel('prefs');
+  if (signin) setTimeout(() => $('#acct-email', panel)?.focus(), 60); // after the menu closes and the panel settles
+}
+meBtn.addEventListener('click', () => {
+  const a = A()?.state();
+  if (!a?.open) return openPanel('prefs');
+  setMe(meMenu.hidden);
+});
+meMenu.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-me]');
+  if (!b) return;
+  const what = b.dataset.me;
+  setMe(false);
+  if (what === 'settings') return openPanel('prefs');
+  if (what === 'signin') { window.umami?.track?.('account-menu-signin'); return openAccount(true); }
+  if (what === 'account') return openAccount(false);
+  if (what === 'signout') return accountAction(() => A().signOut(false), 'Signed out. Your settings stay on this device.');
+});
+document.addEventListener('click', (e) => { if (!meMenu.hidden && !meMenu.contains(e.target) && !meBtn.contains(e.target)) setMe(false); });
+document.addEventListener('keydown', (e) => {
+  if (meMenu.hidden) return;
+  if (e.key === 'Escape') { setMe(false); meBtn.focus(); return; }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const items = [...meMenu.querySelectorAll('[role="menuitem"]')];
+    const i = items.indexOf(document.activeElement);
+    items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+  }
+});
+window.addEventListener('buzz-account', drawMe);
+drawMe();
 $('#prefs-link').addEventListener('click', (e) => { e.preventDefault(); openPanel('prefs'); });
 panel.addEventListener('cancel', (e) => { e.preventDefault(); closePanel(); }); // Esc
 panel.addEventListener('click', (e) => {
