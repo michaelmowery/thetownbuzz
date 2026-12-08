@@ -230,6 +230,12 @@ ${emailHeader(c.color, c.logo, `The Daily Buzz &middot; ${esc(c.day)}`)}
 ${parts.join('\n')}
 <p style="margin:30px 0 6px;text-align:center"><a href="${esc(c.url)}/" style="display:inline-block;background:${c.color};color:#ffffff;text-decoration:none;font:bold 16px ${SANS};padding:13px 24px;border-radius:999px">Open ${esc(c.site)} for live updates &rarr;</a></p>
 <p style="margin:14px 0 8px;text-align:center;font:italic 15px ${SERIF};color:#3c4852">Have a great day out there. &mdash; The Buzz &#128029;</p>
+${(() => {
+  const subj = `The Daily Buzz for ${c.townName}`;
+  const body = `I get this ${c.townName} morning email and thought you'd like it. Sign up free: ${c.url}/daily`;
+  const mail = `mailto:?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+  return `<p style="margin:0 0 8px;text-align:center;font-size:14px;color:#3c4852">Enjoying the Buzz? <a href="${esc(mail)}" style="color:${c.color}">Send it to a friend</a>. They can sign up at ${a(`${c.url}/daily`, `${c.url.replace(/^https?:\/\//, '')}/daily`)}.</p>`;
+})()}
 </td></tr>
 <tr><td style="padding:16px 24px 22px;font:12px/1.5 ${SANS};color:#6b7781;background:#faf7f1;border-top:1px solid #ece4d4">
   You're getting this because you signed up for the Daily Buzz for ${esc(c.townName)} at ${a(`${c.url}/`, c.url.replace(/^https?:\/\//, ''), 'color:#6b7781')}.
@@ -238,7 +244,7 @@ ${parts.join('\n')}
   ${esc(address)}
 </td></tr>
 </table></td></tr></table></body></html>`;
-  text.push(`Live updates: ${c.url}/`, '', `You're getting this because you signed up for the Daily Buzz for ${c.townName}. Not for emergencies: call 911.`,
+  text.push(`Live updates: ${c.url}/`, '', `Enjoying the Buzz? Send it to a friend. They can sign up at ${c.url}/daily`, '', `You're getting this because you signed up for the Daily Buzz for ${c.townName}. Not for emergencies: call 911.`,
     `Unsubscribe: ${UNSUB}`, address);
   return { subject: digestSubject(c), html, text: text.filter((x, i, all) => !(x === '' && all[i - 1] === '')).join('\n') };
 }
