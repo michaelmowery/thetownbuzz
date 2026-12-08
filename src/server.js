@@ -150,8 +150,8 @@ const admin = createAdmin({
 
 // ---------- the Daily Buzz email ----------
 // RESEND_API_KEY turns real sending on; without it emails only go to the log.
-// The From address must be on a domain verified in Resend (mail.thetown.buzz).
-const EMAIL_FROM = process.env.EMAIL_FROM || 'daily@mail.thetown.buzz';
+// The From address must be on a domain verified in Resend (daily.thetown.buzz).
+const EMAIL_FROM = process.env.EMAIL_FROM || 'buzz@daily.thetown.buzz';
 const sender = !DEMO && process.env.RESEND_API_KEY
   ? createResend({ apiKey: process.env.RESEND_API_KEY, from: EMAIL_FROM, replyTo: process.env.EMAIL_REPLY_TO || 'feedback@thetown.buzz', log })
   : createLogSender({ from: EMAIL_FROM, log });

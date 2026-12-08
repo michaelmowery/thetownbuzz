@@ -52,16 +52,16 @@ cd /opt/telluride-buzz && git pull && docker compose up -d --build
 
 The morning email per town (src/newsletter.js), sent through Resend (team
 "mountmtechnologies"). Until `RESEND_API_KEY` is set, emails only go to the log and the
-sign-up box stays hidden. The sending domain is `mail.thetown.buzz` (verified in Resend,
+sign-up box stays hidden. The sending domain is `daily.thetown.buzz` (verified in Resend,
 us-east-1, tracking off); its DNS records are at Porkbun in the thetown.buzz zone.
 
 Add to `/opt/telluride-buzz/.env`, then `docker compose up -d --force-recreate`:
 
 ```
-RESEND_API_KEY=re_...              # Resend > API Keys: Sending access, domain mail.thetown.buzz
+RESEND_API_KEY=re_...              # Resend > API Keys: Sending access, domain daily.thetown.buzz
 EMAIL_POSTAL_ADDRESS=...           # mailing address printed in every daily email (required to send)
 RESEND_WEBHOOK_SECRET=whsec_...    # Resend > Webhooks > the endpoint below > Signing secret
-# optional: EMAIL_FROM (daily@mail.thetown.buzz), EMAIL_REPLY_TO (feedback@thetown.buzz)
+# optional: EMAIL_FROM (buzz@daily.thetown.buzz), EMAIL_REPLY_TO (feedback@thetown.buzz)
 ```
 
 Webhook: in Resend > Webhooks, add `https://telluride.thetown.buzz/api/email/resend` with the

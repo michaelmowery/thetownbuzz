@@ -700,8 +700,8 @@ export function serverSettings(env = {}, info = {}) {
       shown('Umami dashboard', 'UMAMI_DASHBOARD_URL', 'https://analytics.meander.me', 'Where the Analytics link at the top goes.'),
     ] },
     { title: 'Daily Buzz email (Resend)', items: [
-      secret('Resend API key', 'RESEND_API_KEY', 'Turns sending on. Resend > API Keys: Sending access, limited to mail.thetown.buzz. Without it emails only go to the log.'),
-      shown('From address', 'EMAIL_FROM', 'daily@mail.thetown.buzz', 'Must be on a domain verified in Resend. Each town\u2019s name is shown as the sender.'),
+      secret('Resend API key', 'RESEND_API_KEY', 'Turns sending on. Resend > API Keys: Sending access, limited to daily.thetown.buzz. Without it emails only go to the log.'),
+      shown('From address', 'EMAIL_FROM', 'buzz@daily.thetown.buzz', 'Must be on a domain verified in Resend. Each town\u2019s name is shown as the sender.'),
       shown('Replies go to', 'EMAIL_REPLY_TO', 'feedback@thetown.buzz'),
       shown('Mailing address', 'EMAIL_POSTAL_ADDRESS', '', 'Printed in every daily email (US law). Daily emails don\u2019t go out without it.'),
       secret('Webhook signing secret', 'RESEND_WEBHOOK_SECRET', 'From Resend > Webhooks (starts with whsec_). Lets Resend tell us about bounces and spam complaints.'),
