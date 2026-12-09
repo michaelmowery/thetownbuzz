@@ -126,11 +126,17 @@ export function digestContent(town, data, now = Date.now()) {
   };
 }
 
+/** Subject line: the same every day, e.g. "Telluride Daily Buzz · Wed, Dec 9". */
 export function digestSubject(c) {
+  return `${c.townName} Daily Buzz · ${c.shortDay}`;
+}
+
+/** Inbox preview text (shown after the subject): the day's lead item. */
+export function digestPreheader(c) {
   const lead = c.alerts[0]?.title
     || (c.weather ? `${c.weather.short}${c.weather.hi != null ? `, high ${c.weather.hi}°` : ''}` : '')
     || c.stories[0]?.title || `Today in ${c.townName}`;
-  return clip(`${c.shortDay}: ${lead}`, 110);
+  return clip(lead, 140);
 }
 
 // ---------- email look: a logo built from HTML (no images, so it shows even when images are off) ----------
@@ -220,7 +226,7 @@ export function renderDigest(c, { postalAddress = '' } = {}) {
   const address = postalAddress ? `${LEGAL.operator}, ${postalAddress}` : LEGAL.operator;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(c.site)}</title></head>
 <body style="margin:0;padding:0;background:#efe9dd">
-<div style="display:none;max-height:0;overflow:hidden">${esc(digestSubject(c))}</div>
+<div style="display:none;max-height:0;overflow:hidden">${esc(digestPreheader(c))}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#efe9dd"><tr><td align="center" style="padding:20px 8px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden">
 ${emailHeader(c.color, c.logo, `The Daily Buzz &middot; ${esc(c.day)}`)}

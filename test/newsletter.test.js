@@ -57,7 +57,8 @@ test('the email: alerts, weather, roads, snow, today only, recent stories, escap
   assert.deepEqual(c.stories.map((s) => s.title), ['Council approves housing plan']);
   assert.equal(c.stories[0].link, ''); // only http(s) links
   const m = renderDigest(c, { postalAddress: '123 Main St, Telluride, CO 81435' });
-  assert.match(m.subject, /^Thu, Dec 3: Winter Storm Warning$/);
+  assert.equal(m.subject, 'Telluride Daily Buzz · Thu, Dec 3');
+  assert.match(m.html, /overflow:hidden">Winter Storm Warning<\/div>/); // lead item as inbox preview text
   assert.match(m.html, /Traction law &lt;in effect&gt;/);
   assert.doesNotMatch(m.html, /javascript:/);
   assert.match(m.html, /123 Main St/);
