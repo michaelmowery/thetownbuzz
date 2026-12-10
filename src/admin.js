@@ -29,6 +29,7 @@ import { ALL_TOWNS_KEY, normalizeNotice } from './notice.js';
 import { normalizeResource, planCsvImport, resourcesToCsv, RESOURCE_CATEGORIES, STALE_DAYS, sponsorState, townDay } from './resources.js';
 import { townUrl } from './brand.js';
 import { findLogo, readUpload, hostOf } from './logos.js';
+import { quickParse } from './quick-add.js';
 
 const COOKIE = 'buzz_admin';
 const SESSION_DAYS = 14;
@@ -48,7 +49,7 @@ const EDITOR_ROUTES = {
   'POST /source/nearby-routes': 'town', 'POST /source/test': 'town', 'POST /source/toggle': 'town', 'POST /source/delete': 'town',
   'POST /source/move': 'town', 'POST /source/run': 'town',
   'POST /resource': 'town', 'POST /resources/import': 'town', 'POST /resource/delete': 'town', 'POST /resource/order': 'town',
-  'POST /resource/checked': 'town', 'POST /resource/logo': 'town',
+  'POST /resource/checked': 'town', 'POST /resource/logo': 'town', 'POST /quick-parse': 'town',
   'GET /feedback': 'any', 'POST /feedback/status': 'any', 'POST /feedback/delete': 'any', // their towns' messages only (checked below)
 };
 export const editorRoutes = () => ({ ...EDITOR_ROUTES });
@@ -274,7 +275,7 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
 
     switch (route) {
       case 'GET /me':
-        return ok({ me: { kind: who.kind, role: who.role, name: who.name, email: who.email, towns: who.towns },
+        return ok({ me: { kind: who.kind, role: who.role, name: who.name, email: who.email, towns: who.towns }, ai: !!String(env.ANTHROPIC_API_KEY || '').trim(),
           feedbackNew: mine(db.listFeedback({ status: 'new' }), (f) => f.town).length });
       case 'GET /feedback': {
         // Messages from the site's feedback form. Editors see their towns' only; thetown.buzz's ('hub') are admins'.
@@ -449,6 +450,15 @@ export function createAdmin({ db, password = process.env.ADMIN_PASSWORD, onChang
     const all = towns();
 
     switch (route) {
+      case 'POST /quick-parse': {
+        // Quick add: read a pasted post into event or resource fields. Saves nothing.
+        const t = all.find((x) => x.id === body.town);
+        if (!t) return bad('No such town', 404);
+        if (!['event', 'resource'].includes(body.kind)) return bad('Pick Event or Place first.');
+        try {
+          return ok(await (deps.quickParse || quickParse)({ kind: body.kind, text: body.text, category: body.category, town: t, env, fetchImpl: deps.aiFetch || fetch, log }));
+        } catch (e) { return bad(e.message); }
+      }
       case 'POST /town': {
         const existing = all.find((t) => t.id === body.town?.id);
         if (body.create && existing) return bad(`There is already a town at "${existing.id}".`);
@@ -710,6 +720,10 @@ export function serverSettings(env = {}, info = {}) {
       ...optional('CDOT address override', 'CDOT_BASE'),
       ...optional('NMRoads address override', 'NMROADS_URL'),
       ...optional('Meander feed address', 'MEANDER_API'),
+    ] },
+    { title: 'AI (Quick add)', items: [
+      secret('Anthropic API key', 'ANTHROPIC_API_KEY', 'Optional. Quick add reads pasted posts with Claude when it is set (about a cent a post). Without it Quick add still fills fields with its own rules. console.anthropic.com > API Keys.'),
+      ...optional('Model', 'ANTHROPIC_MODEL'),
     ] },
     { title: 'Analytics (Umami)', items: [
       fact('Analytics', info.analytics ? 'On' : 'Off', info.analytics ? '' : 'Turns on when the Website ID below is set.'),
