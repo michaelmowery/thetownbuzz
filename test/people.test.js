@@ -106,6 +106,10 @@ test('people: editors see and change only their own towns', async () => {
   const dur = (await get('/api/admin/towns')).body.towns[0];
   const key = dur.sources[0].key;
   assert.equal((await post('/api/admin/source/move', { town: 'durango', key, to: 'telluride', mode: 'copy' })).status, 403);
+  // Quick add: editors read pastes for their own towns only.
+  const paste = { kind: 'event', text: 'Tree lighting December 12 at 6 pm' };
+  assert.equal((await post('/api/admin/quick-parse', { town: 'durango', ...paste })).body.fields.date.slice(5), '12-12');
+  assert.equal((await post('/api/admin/quick-parse', { town: 'telluride', ...paste })).status, 403);
   assert.equal((await post('/api/admin/town', { town: { ...dur, name: 'Durango' } })).status, 200);
   assert.equal((await post('/api/admin/town', { create: true, town: { id: 'newtown', name: 'New', state: 'CO', location: { lat: 1, lon: 1 } } })).status, 403);
   assert.equal((await post('/api/admin/town', { town: { id: 'telluride', name: 'Hijacked' } })).status, 403);
@@ -130,7 +134,7 @@ test('people: every admin route an editor may use is listed on purpose', () => {
   assert.deepEqual(Object.keys(editorRoutes()).sort(), [
     'GET /adapters', 'GET /all-resources', 'GET /export', 'GET /feedback', 'GET /health', 'GET /me', 'GET /notice', 'GET /resource-from-url',
     'GET /resources', 'GET /resources/export', 'GET /towns',
-    'POST /feedback/delete', 'POST /feedback/status', 'POST /my-password', 'POST /resource', 'POST /resource/checked', 'POST /resource/delete', 'POST /resource/logo', 'POST /resource/order', 'POST /resources/import',
+    'POST /feedback/delete', 'POST /feedback/status', 'POST /my-password', 'POST /quick-parse', 'POST /resource', 'POST /resource/checked', 'POST /resource/delete', 'POST /resource/logo', 'POST /resource/order', 'POST /resources/import',
     'POST /source', 'POST /source/cdot-auto', 'POST /source/delete', 'POST /source/from-claude', 'POST /source/move', 'POST /source/nearby-routes',
     'POST /source/run', 'POST /source/test', 'POST /source/toggle', 'POST /town',
   ].sort());
