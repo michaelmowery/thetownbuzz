@@ -92,6 +92,10 @@ test('double opt-in, then the daily send, then one-click unsubscribe', async () 
   // Pending people get nothing.
   assert.deepEqual(await nl.sendDaily(town), { sent: 0, failed: 0, skipped: 'no subscribers' });
   const token = tokenFrom(sender.sent[0], '/email/confirm');
+  // Default send time is 7:30: at 6:40 nothing goes yet.
+  await nl.tick();
+  assert.equal(sender.sent.length, 1);
+  tick(3600e3); // 7:40 AM in Denver
   assert.equal(nl.confirm('1.wrongwrongwrongwrongwrongwrongwr'), null);
   assert.equal(nl.peek(token, 'confirm').status, 'pending');
   assert.equal(nl.confirm(token).status, 'active');
@@ -263,4 +267,17 @@ test('Turnstile: off unless both keys are set; checked with Cloudflare when on',
   assert.equal(calls.length, 2);
   assert.match(calls[1], /secret=sec/);
   assert.equal(sender.sent.length, 1);
+});
+
+test('towns saved at the old 6:30 default move to 7:30, once', () => {
+  const db = openDb(':memory:');
+  db.setMeta('newsletter_towns', JSON.stringify({ telluride: { on: true, time: '06:30' }, durango: { on: true, time: '05:45' } }));
+  const mk = () => createNewsletter({ db, sender: createLogSender({ log: {} }), env: {}, log: {}, getTowns: () => [town], now: () => T0, getData: () => data, allowLogOnly: true });
+  let nl = mk();
+  assert.equal(nl.settingsFor('telluride').time, '07:30');
+  assert.equal(nl.settingsFor('durango').time, '05:45'); // a town's own choice stays
+  assert.equal(nl.settingsFor('ouray').time, '07:30');   // never saved: the default
+  nl.saveTown('telluride', { time: '06:30' });          // chosen on purpose after the move: kept
+  nl = mk();
+  assert.equal(nl.settingsFor('telluride').time, '06:30');
 });
