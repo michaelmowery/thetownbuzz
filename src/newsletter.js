@@ -8,7 +8,8 @@
 //   Opening a link shows a page with a button; the POST does the work, so mail
 //   scanners that open links can't confirm or unsubscribe anyone. Unsubscribe also
 //   takes RFC 8058 one-click POSTs from Gmail and Yahoo (List-Unsubscribe-Post header).
-// - Each town has an on/off switch and a send time (default 6:30 in its own time zone)
+// - Each town has an on/off switch and a send time (default 7:30 in its own time zone, after the
+//   resorts post their morning snow reports)
 //   on the admin's Email page. A town's email goes once per local day, within 3 hours
 //   of its send time (a server that was down all morning skips that day).
 // - Resend's signed webhook (/api/email/resend) turns off addresses that hard bounce,
@@ -20,7 +21,9 @@ import { LEGAL } from './legal.js';
 import { TOWN_THEMES, townTheme, townUrl } from './brand.js';
 import { verifyWebhook } from './resend.js';
 
-export const DEFAULT_TIME = '06:30';
+export const DEFAULT_TIME = '07:30';
+const OLD_DEFAULT = '06:30';                 // towns saved with the old default move to the new one (once)
+const MOVED_KEY = 'newsletter_time_0730';
 export const SEND_WINDOW_MIN = 180;       // send no later than this after the send time
 const PENDING_DAYS = 7;
 // Sign-up abuse limits. Bots typing other people's addresses can't subscribe anyone (double
@@ -321,6 +324,14 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
   }
 
   const settingsAll = () => { try { return JSON.parse(db.getMeta(SETTINGS_KEY) || '{}') || {}; } catch { return {}; } };
+  // Dec 2026: the default moved from 6:30 to 7:30 (after the morning snow reports). Towns
+  // saved at 6:30 were on the old default, so move them too, once.
+  if (!db.getMeta(MOVED_KEY)) {
+    const all = settingsAll();
+    for (const v of Object.values(all)) if (v && v.time === OLD_DEFAULT) v.time = DEFAULT_TIME;
+    db.setMeta(SETTINGS_KEY, JSON.stringify(all));
+    db.setMeta(MOVED_KEY, '1');
+  }
   const settingsFor = (id) => ({ on: true, time: DEFAULT_TIME, ...(settingsAll()[id] || {}) });
   const townById = (id) => getTowns().find((t) => t.id === id) || null;
   /**
@@ -552,7 +563,7 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
   }
   function saveTown(id, { on, time }) {
     if (!townById(id)) throw new Error('No such town');
-    if (time != null && !validTime(time)) throw new Error('Use a time like 06:30.');
+    if (time != null && !validTime(time)) throw new Error('Use a time like 07:30.');
     const all = settingsAll();
     all[id] = { ...settingsFor(id), ...(on != null ? { on: !!on } : {}), ...(time != null ? { time } : {}) };
     db.setMeta(SETTINGS_KEY, JSON.stringify(all));
