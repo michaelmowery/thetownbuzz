@@ -19,7 +19,19 @@ const attr = (s) => String(s).replace(/[&"<>]/g, (c) => ({ '&': '&amp;', '"': '&
 /** The visitor's address as Caddy saw it: the last X-Forwarded-For entry is the one Caddy added. */
 export function clientIp(req) {
   const xff = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
-  return xff[xff.length - 1] || req.socket?.remoteAddress || '';
+  const ip = xff[xff.length - 1] || req.socket?.remoteAddress || '';
+  return ip.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '');
+}
+
+/**
+ * The headers that carry the visitor's address to Umami. Umami picks the first of a list of
+ * headers it finds, and newer versions look at X-Real-IP and X-Forwarded-For before
+ * X-Client-IP. Umami's own web server also fills in X-Forwarded-For with the caller (this
+ * app's private Docker address) when it is missing, and a private address has no location.
+ * So send the visitor's address in all three, and no header disagrees.
+ */
+export function visitorIpHeaders(ip) {
+  return ip ? { 'X-Real-IP': ip, 'X-Forwarded-For': ip, 'X-Client-IP': ip } : {};
 }
 
 export function createAnalytics(env = process.env, { fetchImpl = fetch, log = console } = {}) {
@@ -93,9 +105,9 @@ export function createAnalytics(env = process.env, { fetchImpl = fetch, log = co
       const headers = {
         'Content-Type': 'application/json',
         'User-Agent': String(req.headers['user-agent'] || ''),
-        // Umami reads the visitor's address from this header before X-Forwarded-For,
-        // so visits count per visitor and not all as this server.
-        'X-Client-IP': clientIp(req),
+        // The visitor's address, so visits count per visitor (and get a location)
+        // and not all as this server.
+        ...visitorIpHeaders(clientIp(req)),
       };
       if (req.headers['x-umami-cache']) headers['x-umami-cache'] = String(req.headers['x-umami-cache']);
       if (req.headers['accept-language']) headers['Accept-Language'] = String(req.headers['accept-language']);

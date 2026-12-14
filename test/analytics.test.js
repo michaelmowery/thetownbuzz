@@ -59,6 +59,8 @@ test('events go to Umami with the visitor address, only for our website', async 
   assert.equal(r.body.toString(), '{"cache":"abc"}');
   assert.equal(sent.url, 'http://umami:3000/api/send');
   assert.equal(sent.headers['X-Client-IP'], '203.0.113.9');
+  assert.equal(sent.headers['X-Real-IP'], '203.0.113.9');
+  assert.equal(sent.headers['X-Forwarded-For'], '203.0.113.9');
   assert.equal(sent.headers['User-Agent'], 'Mozilla/5.0');
   assert.equal(sent.headers['x-umami-cache'], 'tok');
   assert.equal(sent.body.toString(), body);
@@ -81,4 +83,12 @@ test('Umami down: send answers 502, the page still works', async () => {
 test('client address: the entry Caddy added, else the socket', () => {
   assert.equal(clientIp({ headers: { 'x-forwarded-for': '1.1.1.1, 203.0.113.9' } }), '203.0.113.9');
   assert.equal(clientIp({ headers: {}, socket: { remoteAddress: '10.0.0.1' } }), '10.0.0.1');
+});
+
+test('visitor address: Caddy\'s entry wins, IPv4-mapped addresses are unwrapped', async () => {
+  const { clientIp, visitorIpHeaders } = await import('../src/analytics.js');
+  assert.equal(clientIp({ headers: { 'x-forwarded-for': '10.0.0.1, 198.51.100.7' } }), '198.51.100.7');
+  assert.equal(clientIp({ headers: {}, socket: { remoteAddress: '::ffff:198.51.100.7' } }), '198.51.100.7');
+  assert.equal(clientIp({ headers: { 'x-forwarded-for': '2001:db8::1' } }), '2001:db8::1');
+  assert.deepEqual(visitorIpHeaders(''), {});
 });
