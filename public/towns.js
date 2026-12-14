@@ -189,7 +189,7 @@
 })();
 
 // Pinned towns: a star on each town (header picker and thetown.buzz) pins it, and
-// pinned towns move to a "Pinned" group on top. Pins live in one small cookie on
+// pinned towns also show in a "Pinned" group on top (and stay in their state). Pins live in one small cookie on
 // thetown.buzz, so every town site and the hub see the same pins on this device.
 // Settings (app.js) edits them through window.BUZZ_PINS.
 (() => {
@@ -217,32 +217,28 @@
   // replace: the whole list at once (account sync, account.js).
   window.BUZZ_PINS = { list: read, has: (id) => read().includes(id), set, replace: (ids) => write([...new Set(ids)].filter((id) => /^[a-z0-9-]+$/.test(id))) };
 
-  // Each town remembers where it started, so unpinning puts it back in its state.
+  // Pinned towns are copied into the Pinned group and also stay in their state group.
   const items = [...document.querySelectorAll('[data-pin-town]')];
-  items.forEach((li, i) => { li.pinHome = li.parentElement; li.pinOrder = i; });
   const nameOf = (li) => (li.querySelector('strong')?.textContent || '').trim();
   function arrange() {
     const pins = new Set(read());
+    for (const li of items) {
+      const on = pins.has(li.dataset.pinTown);
+      const btn = li.querySelector('[data-pin]');
+      if (btn) {
+        btn.setAttribute('aria-pressed', String(on));
+        const name = nameOf(li).replace(/,.*/, '');
+        btn.setAttribute('aria-label', `${on ? 'Unpin' : 'Pin'} ${name}`);
+        btn.title = on ? `Unpin ${name}` : `Pin ${name} to the top`;
+      }
+    }
     for (const group of document.querySelectorAll('[data-pinned]')) {
       const root = group.parentElement;
       const list = group.querySelector('ul');
-      const mine = items.filter((li) => root.contains(li));
-      for (const li of mine) {
-        const on = pins.has(li.dataset.pinTown);
-        const btn = li.querySelector('[data-pin]');
-        if (btn) {
-          btn.setAttribute('aria-pressed', String(on));
-          const name = nameOf(li).replace(/,.*/, '');
-          btn.setAttribute('aria-label', `${on ? 'Unpin' : 'Pin'} ${name}`);
-          btn.title = on ? `Unpin ${name}` : `Pin ${name} to the top`;
-        }
-        if (!on && li.parentElement === list) {
-          const next = [...li.pinHome.children].find((x) => x.pinOrder > li.pinOrder);
-          li.pinHome.insertBefore(li, next || null);
-        }
-      }
-      mine.filter((li) => pins.has(li.dataset.pinTown)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
-        .forEach((li) => list.appendChild(li));
+      // Copies keep the original's search state (hidden) and star, so search and pins agree.
+      list.replaceChildren(...items.filter((li) => root.contains(li) && pins.has(li.dataset.pinTown))
+        .sort((a, b) => nameOf(a).localeCompare(nameOf(b)))
+        .map((li) => { const c = li.cloneNode(true); c.dataset.pinCopy = ''; return c; }));
       for (const g of root.querySelectorAll('[data-group]')) g.hidden = !g.querySelector('[data-q]:not([hidden])');
     }
   }
