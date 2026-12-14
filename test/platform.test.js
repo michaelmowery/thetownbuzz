@@ -670,7 +670,8 @@ test('a hand-entered event becomes one events post in the town time zone', async
   assert.equal(handEventTimes('America/Denver', { date: '2026-12-12' }).allDay, true);
   const town = { id: 'durango', name: 'Durango', timezone: 'America/Denver' };
   const src = { key: 'event-music-saves-co', adapter: 'event', label: 'Music Saves CO benefit concert',
-    settings: { date: '2026-12-12', time: '2-6 pm', place: 'Ska Brewing, 225 Girard St' } };
+    // A date ahead of today: past events are skipped, so a fixed date stops working once it passes.
+    settings: { date: new Date(Date.now() + 30 * 86400e3).toISOString().slice(0, 10), time: '2-6 pm', place: 'Ska Brewing, 225 Girard St' } };
   assert.equal(validateSource(src, town, []), null);
   assert.match(validateSource({ ...src, settings: { date: 'next week' } }, town, []), /Date/);
   const out = await testSource(town, src);
