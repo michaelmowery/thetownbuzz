@@ -498,10 +498,10 @@ function panelWeather(w) {
       <div class="muted">${w.hi != null ? `High ${w.hi}°` : ''}${w.hi != null && w.lo != null ? ' · ' : ''}${w.lo != null ? `Low ${w.lo}°` : ''}${w.wind ? ` · Wind ${esc(w.wind)}` : ''}</div>
       ${w.snow ? `<div><span class="snowline">❄ ${esc(w.snow)} new snow</span></div>` : ''}</div></div>
     ${chart ? `<h3>Next 24 hours</h3><div class="p-card wx-chart-card">${chart}</div>` : ''}
-    <h3>Forecast check</h3>${checkPanel(w.check)}
     ${days ? `<h3>Next 7 days</h3><div class="p-card wx-days-card">${days}</div>` : ''}
     ${snow ? `<h3>Snow expected</h3><div class="p-card">${snow}</div>` : ''}
     ${periods ? `<h3>Forecast details</h3>${periods}` : ''}
+    <h3>Forecast check</h3>${checkPanel(w.check)}
     <div class="p-actions">${srcLink(w.link, 'Full forecast at weather.gov')}<button data-filter="weather">Weather posts</button></div>`;
 }
 
