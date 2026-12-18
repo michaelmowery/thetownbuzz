@@ -61,7 +61,7 @@ test('posts to the Page feed with message, link and token, and logs it', async (
   assert.match(calls[0].url, /^https:\/\/graph.facebook.com\/v\d+\.0\/123\/feed$/);
   const body = new URLSearchParams(calls[0].opts.body.toString());
   assert.equal(body.get('access_token'), 'tok');
-  assert.equal(body.get('link'), 'https://telluride.buzz/');
+  assert.equal(body.get('link'), null); // no link card
   assert.match(body.get('message'), /Telluride Daily Buzz/);
   const row = db.raw.prepare("SELECT * FROM email_sends WHERE kind = 'facebook'").get();
   assert.equal(row.sent, 1);

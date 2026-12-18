@@ -9,8 +9,9 @@
 // - Each town has an on/off switch for daily posts (off until an admin turns it on) on
 //   the admin's Daily Buzz page. Posts go at the town's email send time, once per local
 //   day, in the same window as the email. Admins can also preview or post right away.
-// - Posts go through the Graph API (POST /{page-id}/feed with message + link). Each
-//   attempt is logged in email_sends with kind 'facebook'.
+// - Posts go through the Graph API (POST /{page-id}/feed with the message only). Each
+//   attempt is logged in email_sends with kind 'facebook'. No link card: the site's
+//   logo as a big card image added nothing (Michael, Dec 2026); the links stay in the text.
 import { digestContent, isDue } from './newsletter.js';
 import { localDate } from './sky.js';
 
@@ -115,7 +116,7 @@ export function createFacebook({ db, getTowns, getData, timeFor, env = process.e
     if (!post) { record(town.id, day, '', false, 'Not posted: nothing to report today.'); throw new Error('There is nothing to post yet (no weather, alerts, roads, events or stories).'); }
     const subject = post.message.split('\n')[0];
     try {
-      const r = await graph('POST', `${encodeURIComponent(page.id)}/feed`, page, { message: post.message, link: post.link });
+      const r = await graph('POST', `${encodeURIComponent(page.id)}/feed`, page, { message: post.message });
       record(town.id, day, subject, true);
       db.setMeta(LAST_KEY(town.id), day); // a post by hand counts as today's, so the daily one doesn't repeat it
       log.info?.(`facebook: ${town.id} posted ${r.id}`);
