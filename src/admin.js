@@ -742,6 +742,10 @@ export function serverSettings(env = {}, info = {}) {
       shown('Bot check site key (Cloudflare Turnstile)', 'TURNSTILE_SITE_KEY', '', 'Optional. With the secret key below, sign-ups get an invisible bot check.'),
       secret('Bot check secret key', 'TURNSTILE_SECRET_KEY', 'Optional. From Cloudflare > Turnstile.'),
     ] },
+    { title: 'Facebook Pages', items: [
+      fact('Pages connected', info.facebookPages ?? '', 'Per town: FACEBOOK_PAGE_ID_<TOWN> and FACEBOOK_PAGE_TOKEN_<TOWN> (e.g. FACEBOOK_PAGE_ID_TELLURIDE). Steps in deploy/FACEBOOK.md.'),
+      ...optional('Graph API version', 'FACEBOOK_GRAPH_VERSION'),
+    ] },
     { title: 'Visitor sign-in', items: [
       fact('Sign-in', info.accountsOpen ? 'On' : 'Off', info.accountsOpen ? 'Visitors can sign in from Settings (the gear) with a code emailed through Resend.' : 'Turns on once RESEND_API_KEY is set.'),
       fact('Visitor accounts', info.visitorAccounts ?? ''),
