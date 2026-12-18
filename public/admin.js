@@ -2265,11 +2265,51 @@ async function emailPage(query = '') {
       h('thead', {}, h('tr', {}, ...['Town', 'Email', 'Send time', 'Subscribers', 'Last sent', ''].map((x) => h('th', {}, x)))),
       h('tbody', {}, ...d.towns.filter((t) => t.status !== 'draft').concat(d.towns.filter((t) => t.status === 'draft')).map(townRow)))));
 
+  // Facebook: the same Buzz as a short post on each town's Page (src/facebook.js).
+  const fb = Object.fromEntries((d.facebook || []).map((f) => [f.id, f]));
+  const fbSave = async (town, on) => { try { await api('/email/facebook/town', { town, on }); refresh(); } catch (x) { alertBox(x.message); } };
+  const fbOut = h('pre', { class: 'fb-preview', hidden: true });
+  const fbRow = (t) => {
+    const f = fb[t.id] || {};
+    const busy = (b, label, fn) => async () => { b.disabled = true; const was = b.textContent; b.textContent = label; try { await fn(); } catch (x) { alertBox(x.message); } b.disabled = false; b.textContent = was; };
+    const previewBtn = h('button', { type: 'button', class: 'secondary small' }, 'Preview');
+    previewBtn.onclick = busy(previewBtn, 'Building…', async () => {
+      const r = await api(`/email/facebook/preview?town=${encodeURIComponent(t.id)}`);
+      fbOut.hidden = false;
+      fbOut.textContent = r.message ? `${r.message}\n\n[Link card: ${r.link}]` : 'Nothing to post yet.';
+      fbOut.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+    const checkBtn = h('button', { type: 'button', class: 'secondary small', disabled: !f.connected }, 'Check Page');
+    checkBtn.onclick = busy(checkBtn, 'Checking…', async () => {
+      const r = await api('/email/facebook/check', { town: t.id });
+      alertBox(`Connected to the Facebook Page "${r.name}"${r.link ? ` (${r.link})` : ''}.`);
+    });
+    const postBtn = h('button', { type: 'button', class: 'small', disabled: !f.connected }, 'Post now');
+    postBtn.onclick = async () => {
+      if (!confirm(`Post today's ${t.name} Daily Buzz to its Facebook Page now? Everyone who follows the Page can see it.`)) return;
+      await busy(postBtn, 'Posting…', async () => { await api('/email/facebook/post', { town: t.id }); await refresh(); alertBox(`Posted to ${t.name}'s Facebook Page.`); })();
+    };
+    return h('tr', {},
+      h('td', {}, h('strong', {}, townLabel(t)), t.status === 'draft' ? h('span', { class: 'pill draft' }, 'Draft') : null),
+      h('td', {}, f.connected ? h('span', { class: 'pill on' }, 'Connected') : h('span', { class: 'muted small' }, `Add ${f.env?.id || ''} and ${f.env?.token || ''} to .env`)),
+      h('td', {}, h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: !!f.on, disabled: !f.connected, onchange: (e) => fbSave(t.id, e.target.checked) }), f.on ? `Daily at ${t.time}` : 'Off')),
+      h('td', { class: 'small' }, f.lastPosted ? when(f.lastPosted) : 'Not yet'),
+      h('td', {}, h('div', { class: 'row' }, previewBtn, checkBtn, postBtn)));
+  };
+  const fbTowns = d.towns.filter((t) => fb[t.id]?.connected || t.status !== 'draft');
+  const facebookCard = h('div', { class: 'card' },
+    h('h2', {}, 'Facebook Pages'),
+    h('p', { class: 'muted small' }, 'Posts a short version of the Daily Buzz to a town’s Facebook Page once a day, at the town’s email send time, with a link to the site. Connect a Page in .env (steps in deploy/FACEBOOK.md), check it, then turn daily posts on. Drafts never post on their own.'),
+    h('div', { class: 'table-wrap' }, h('table', {},
+      h('thead', {}, h('tr', {}, ...['Town', 'Page', 'Daily post', 'Last posted', ''].map((x) => h('th', {}, x)))),
+      h('tbody', {}, ...fbTowns.map(fbRow)))),
+    fbOut);
+
   const sends = h('div', { class: 'card' }, h('h2', {}, 'Recent sends'),
     d.sends.length ? h('div', { class: 'table-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ...['When', 'Town', 'Kind', 'Subject', 'Sent', 'Problems'].map((x) => h('th', {}, x)))),
       h('tbody', {}, ...d.sends.map((s) => h('tr', {},
-        h('td', { class: 'small' }, when(s.at)), h('td', {}, byId[s.town]?.name || s.town), h('td', {}, s.kind === 'test' ? 'Test' : 'Daily'),
+        h('td', { class: 'small' }, when(s.at)), h('td', {}, byId[s.town]?.name || s.town), h('td', {}, s.kind === 'test' ? 'Test' : s.kind === 'facebook' ? 'Facebook' : 'Daily'),
         h('td', { class: 'small' }, s.subject || '—'), h('td', {}, String(s.sent)),
         h('td', { class: s.error ? 'error small' : 'small' }, s.failed ? `${s.failed} failed. ` : '', s.error || '')))))) : h('p', { class: 'muted' }, 'Nothing sent yet.'));
 
@@ -2291,7 +2331,7 @@ async function emailPage(query = '') {
   view.replaceChildren(
     h('h1', {}, 'Daily Buzz email'),
     h('p', { class: 'muted' }, 'A morning email per town with alerts, weather, roads, snow, today’s events and top stories. People sign up on the town’s site and confirm by email.'),
-    status, townsCard, sends, subs);
+    status, townsCard, facebookCard, sends, subs);
 }
 
 // ---------- Quick add ----------

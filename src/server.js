@@ -27,6 +27,7 @@ import { createAnalytics } from './analytics.js';
 import { skyFor } from './sky.js';
 import { compareData } from './compare.js';
 import { createNewsletter } from './newsletter.js';
+import { createFacebook } from './facebook.js';
 import { createResend, createLogSender } from './resend.js';
 import { confirmAsk, confirmDone, signupForm, signupPage, unsubAsk, unsubDone } from './email-pages.js';
 import { fillActuals, forecastCheck } from './forecast-check.js';
@@ -139,6 +140,7 @@ const admin = createAdmin({
     return {
       demo: DEMO, analytics: analytics.enabled, push: !!vapid, pushSubscribers: db.countSubscriptions(),
       lastBackup, offsite, visitorAccounts: accounts.count(), accountsOpen: accounts.open(),
+      facebookPages: (() => { const c = facebook.adminState().filter((f) => f.connected); return c.length ? `${c.length} (${c.map((f) => f.id).join(', ')})` : 'None yet'; })(),
       uptimeSec: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1048576), node: process.version, build: buildInfo,
     };
   },
@@ -169,6 +171,14 @@ const newsletter = createNewsletter({
     feed: db.feed(town.id, { limit: 40 }), sky: skyFor(town) }),
 });
 if (!DEMO) newsletter.start();
+
+// The Daily Buzz on each town's Facebook Page (src/facebook.js), once a Page is in .env.
+const facebook = createFacebook({
+  db, log, getTowns: () => towns, timeFor: (id) => newsletter.settingsFor(id).time,
+  getData: (town) => ({ alerts: db.alerts(town.id), tiles: db.getTiles(town.id), events: db.upcomingEvents(town.id, 30, 2),
+    feed: db.feed(town.id, { limit: 40 }), sky: skyFor(town) }),
+});
+if (!DEMO) facebook.start();
 
 // ---------- visitor accounts (src/accounts.js) ----------
 // Sign-in emails go through the same sender as the Daily Buzz.
@@ -438,7 +448,13 @@ async function handleEmailAdmin(req, res, url) {
   if (who.role !== 'admin') return reply({ ok: false, error: 'Only admins can do that.' }, 403);
   const route = `${req.method} ${url.pathname.slice('/api/admin'.length)}`;
   const townOf = (id) => towns.find((t) => t.id === id);
-  if (route === 'GET /email') return reply({ ok: true, ...newsletter.adminState(), me: who.email || '' });
+  if (route === 'GET /email') return reply({ ok: true, ...newsletter.adminState(), facebook: facebook.adminState(), me: who.email || '' });
+  if (route === 'GET /email/facebook/preview') {
+    const t = townOf(url.searchParams.get('town'));
+    if (!t) return reply({ ok: false, error: 'No such town' }, 404);
+    const p = facebook.preview(t);
+    return reply({ ok: true, message: p ? p.message : '', link: p ? p.link : '', connected: !!facebook.pageFor(t) });
+  }
   if (route === 'GET /email/preview') {
     const t = townOf(url.searchParams.get('town'));
     if (!t) return reply({ ok: false, error: 'No such town' }, 404);
@@ -464,6 +480,15 @@ async function handleEmailAdmin(req, res, url) {
       return reply({ ok: true, ...r, live: !!sender.live });
     }
     if (route === 'POST /email/remove') return reply({ ok: newsletter.remove(body.id) });
+    if (route === 'POST /email/facebook/town') { facebook.saveTown(String(body.town || ''), { on: body.on }); return reply({ ok: true }); }
+    if (route === 'POST /email/facebook/check' || route === 'POST /email/facebook/post') {
+      const t = townOf(body.town);
+      if (!t) return reply({ ok: false, error: 'No such town' }, 404);
+      if (route === 'POST /email/facebook/check') return reply({ ok: true, ...(await facebook.check(t)) });
+      const r = await facebook.postNow(t);
+      log.info(`facebook: ${t.id} posted by ${who.email || 'owner'}`);
+      return reply({ ok: true, ...r });
+    }
   } catch (e) {
     return reply({ ok: false, error: e.message }, 400);
   }
@@ -827,6 +852,7 @@ function shutdown() {
   imageFiller.stop();
   logoFiller.stop();
   newsletter.stop();
+  facebook.stop();
   clearInterval(backupTimer);
   clearInterval(accountsPrune);
   server.close(() => { db.close(); process.exit(0); });

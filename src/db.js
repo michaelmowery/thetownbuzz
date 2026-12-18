@@ -252,7 +252,7 @@ CREATE TABLE IF NOT EXISTS user_prefs (
 CREATE TABLE IF NOT EXISTS email_sends (
   id          INTEGER PRIMARY KEY,
   town_id     TEXT NOT NULL,
-  kind        TEXT NOT NULL,            -- daily | test
+  kind        TEXT NOT NULL,            -- daily | test | facebook
   day         TEXT,                     -- yyyy-mm-dd in the town's time zone
   subject     TEXT NOT NULL DEFAULT '',
   sent        INTEGER NOT NULL DEFAULT 0,

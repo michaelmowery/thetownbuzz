@@ -316,3 +316,6 @@ textarea.paste { font: inherit; font-size: .95rem; }
 .quick-done { border-color: var(--green); }
 .town-tab[href^="#add/"] { color: var(--brand); }
 @media (max-width: 760px) { .quick-grid { grid-template-columns: 1fr; } .quick-side { position: static; } }
+
+/* Daily Buzz page: Facebook post preview */
+.fb-preview { white-space: pre-wrap; font: 14px/1.45 system-ui, sans-serif; background: #f6f7f9; border: 1px solid #dde1e6; border-radius: 8px; padding: 12px 14px; margin-top: 12px; max-width: 560px; }
