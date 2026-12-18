@@ -117,6 +117,7 @@ export function createFacebook({ db, getTowns, getData, timeFor, env = process.e
     try {
       const r = await graph('POST', `${encodeURIComponent(page.id)}/feed`, page, { message: post.message, link: post.link });
       record(town.id, day, subject, true);
+      db.setMeta(LAST_KEY(town.id), day); // a post by hand counts as today's, so the daily one doesn't repeat it
       log.info?.(`facebook: ${town.id} posted ${r.id}`);
       return { id: r.id, message: post.message };
     } catch (e) {

@@ -102,3 +102,15 @@ test('check reads the Page name', async () => {
   assert.deepEqual(await fb.check(town), { name: 'Telluride Buzz', link: 'https://facebook.com/tb' });
   assert.match(calls[0].url, /\/123\?fields=name%2Clink&access_token=tok$/);
 });
+
+test('a post by hand counts as today\'s: the daily one waits for tomorrow', async () => {
+  let t = T0;
+  const { fb, calls } = setup({ now: () => t });
+  await fb.postNow(town);
+  fb.saveTown('telluride', { on: true });
+  await fb.tick();
+  assert.equal(calls.length, 1);
+  t += 86400e3;
+  await fb.tick();
+  assert.equal(calls.length, 2);
+});
