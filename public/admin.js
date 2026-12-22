@@ -2276,7 +2276,7 @@ async function emailPage(query = '') {
     previewBtn.onclick = busy(previewBtn, 'Building…', async () => {
       const r = await api(`/email/facebook/preview?town=${encodeURIComponent(t.id)}`);
       fbOut.hidden = false;
-      fbOut.textContent = r.message ? `${r.message}\n\n[Link card: ${r.link}]` : 'Nothing to post yet.';
+      fbOut.textContent = r.message || 'Nothing to post yet.';
       fbOut.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
     const checkBtn = h('button', { type: 'button', class: 'secondary small', disabled: !f.connected }, 'Check Page');
@@ -2299,7 +2299,7 @@ async function emailPage(query = '') {
   const fbTowns = d.towns.filter((t) => fb[t.id]?.connected || t.status !== 'draft');
   const facebookCard = h('div', { class: 'card' },
     h('h2', {}, 'Facebook Pages'),
-    h('p', { class: 'muted small' }, 'Posts a short version of the Daily Buzz to a town’s Facebook Page once a day, at the town’s email send time, with a link to the site. Connect a Page in .env (steps in deploy/FACEBOOK.md), check it, then turn daily posts on. Drafts never post on their own.'),
+    h('p', { class: 'muted small' }, 'Posts a short version of the Daily Buzz to a town’s Facebook Page once a day, at the town’s email send time, with links to the site. Connect a Page in .env (steps in deploy/FACEBOOK.md), check it, then turn daily posts on. Drafts never post on their own.'),
     h('div', { class: 'table-wrap' }, h('table', {},
       h('thead', {}, h('tr', {}, ...['Town', 'Page', 'Daily post', 'Last posted', ''].map((x) => h('th', {}, x)))),
       h('tbody', {}, ...fbTowns.map(fbRow)))),

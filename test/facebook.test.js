@@ -61,7 +61,7 @@ test('posts to the Page feed with message, link and token, and logs it', async (
   assert.match(calls[0].url, /^https:\/\/graph.facebook.com\/v\d+\.0\/123\/feed$/);
   const body = new URLSearchParams(calls[0].opts.body.toString());
   assert.equal(body.get('access_token'), 'tok');
-  assert.equal(body.get('link'), 'https://telluride.buzz/');
+  assert.equal(body.get('link'), null); // no link card
   assert.match(body.get('message'), /Telluride Daily Buzz/);
   const row = db.raw.prepare("SELECT * FROM email_sends WHERE kind = 'facebook'").get();
   assert.equal(row.sent, 1);
@@ -101,4 +101,16 @@ test('check reads the Page name', async () => {
   const { fb, calls } = setup();
   assert.deepEqual(await fb.check(town), { name: 'Telluride Buzz', link: 'https://facebook.com/tb' });
   assert.match(calls[0].url, /\/123\?fields=name%2Clink&access_token=tok$/);
+});
+
+test('a post by hand counts as today\'s: the daily one waits for tomorrow', async () => {
+  let t = T0;
+  const { fb, calls } = setup({ now: () => t });
+  await fb.postNow(town);
+  fb.saveTown('telluride', { on: true });
+  await fb.tick();
+  assert.equal(calls.length, 1);
+  t += 86400e3;
+  await fb.tick();
+  assert.equal(calls.length, 2);
 });
