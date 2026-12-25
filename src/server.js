@@ -29,7 +29,7 @@ import { compareData } from './compare.js';
 import { createNewsletter } from './newsletter.js';
 import { createFacebook } from './facebook.js';
 import { createResend, createLogSender } from './resend.js';
-import { confirmAsk, confirmDone, signupForm, signupPage, unsubAsk, unsubDone } from './email-pages.js';
+import { confirmAsk, confirmDone, signupForm, signupPage, timeAsk, timeDone, unsubAsk, unsubDone } from './email-pages.js';
 import { fillActuals, forecastCheck } from './forecast-check.js';
 import { COOKIE as ACCOUNT_COOKIE, SESSION_DAYS, createAccounts, deviceLabel } from './accounts.js';
 import { homesKey, hopHosts, hopUrl, knownHost, safeBack } from './signin-hop.js';
@@ -437,6 +437,10 @@ async function handleEmail(req, res, url, town) {
     if (/List-Unsubscribe=One-Click/.test(form)) return send(res, info ? 200 : 404, info ? 'Unsubscribed' : 'Unknown link', undefined, { 'Cache-Control': 'no-store' });
     return serveEmailPage(req, res, town, unsubDone(town, info));
   }
+  if (url.pathname === '/email/time') {
+    const time = new URLSearchParams(await readForm(req)).get('time') || '';
+    return serveEmailPage(req, res, town, timeDone(town, newsletter.setTime(token, time), token));
+  }
   return send(res, 404, 'Not found');
 }
 
@@ -566,7 +570,8 @@ async function handleAccount(req, res, url, town) {
     const admin = staff?.hasPassword && (staff.role === 'admin' || staff.role === 'editor')
       ? { role: staff.role, url: isLocalHost(req) ? '/admin' : 'https://admin.thetown.buzz/admin' } : null;
     return reply({ ok: true, open: true, signedIn: true, email: me.email, admin, hop: !hopped(req) && hopHosts(towns, hostOf(req), town).length > 0, prefs: accounts.prefs(me.userId), devices: accounts.devices(me.userId, me.id),
-      dailyOpen: newsletter.openFor(town), daily: newsletter.openFor(town) ? newsletter.statusFor(me.email, town.id) : null }, 200, keep);
+      dailyOpen: newsletter.openFor(town), daily: newsletter.openFor(town) ? newsletter.statusFor(me.email, town.id) : null,
+      dailyTime: newsletter.openFor(town) ? newsletter.timeForMember(me.email, town.id) : null }, 200, keep);
   }
   if (route === 'GET /api/account/export') {
     if (!me) return reply({ ok: false, error: 'Sign in first' }, 401);
@@ -591,8 +596,8 @@ async function handleAccount(req, res, url, town) {
     return reply({ ok: true, prefs: accounts.savePrefs(me.userId, body.prefs, body.mode === 'merge' ? 'merge' : 'set') }, 200, keep);
   }
   if (route === 'POST /api/account/daily') {
-    const r = newsletter.setForMember(town, me.email, body.on === true);
-    return r.error ? reply({ ok: false, error: r.error }, 400) : reply({ ok: true, daily: r.status });
+    const r = newsletter.setForMember(town, me.email, body.on === true, body.time ?? null);
+    return r.error ? reply({ ok: false, error: r.error }, 400) : reply({ ok: true, daily: r.status, dailyTime: r.time });
   }
   if (route === 'POST /api/account/signout') {
     if (body.everywhere) accounts.signOutAll(me.userId); else accounts.signOut(me.id);
@@ -750,7 +755,7 @@ const server = http.createServer((req, res) => {
       return handleFeedback(req, res, town, HUB_HOSTS.has(hostOf(req))).catch((e) => { log.warn(`feedback failed: ${e.message}`); send(res, 500, 'Server error'); });
     }
     const onHubHost = HUB_HOSTS.has(hostOf(req));
-    if (req.method === 'POST' && !onHubHost && (url.pathname.startsWith('/api/email/') || url.pathname === '/email/confirm' || url.pathname === '/email/unsubscribe')) {
+    if (req.method === 'POST' && !onHubHost && (url.pathname.startsWith('/api/email/') || url.pathname === '/email/confirm' || url.pathname === '/email/unsubscribe' || url.pathname === '/email/time')) {
       return handleEmail(req, res, url, town).catch((e) => { log.warn(`email failed: ${e.message}`); send(res, 500, 'Server error'); });
     }
     if (!onHubHost && (url.pathname === '/api/account' || url.pathname.startsWith('/api/account/') || url.pathname.startsWith('/account/'))) {
@@ -768,6 +773,10 @@ const server = http.createServer((req, res) => {
     if (!onHubHost && url.pathname === '/email/unsubscribe') {
       const t = url.searchParams.get('t') || '';
       return serveEmailPage(req, res, town, unsubAsk(town, t === 'test' ? null : newsletter.peek(t, 'unsub'), t));
+    }
+    if (!onHubHost && url.pathname === '/email/time') {
+      const t = url.searchParams.get('t') || '';
+      return serveEmailPage(req, res, town, timeAsk(town, t === 'test' ? null : newsletter.peek(t, 'unsub'), t));
     }
     if (/^\/(email|daily)(\.html|\.js)?$/.test(url.pathname) && url.pathname !== '/daily.js') return send(res, 404, 'Not found');
     if (url.pathname === '/feedback') return servePage(req, res, town, FEEDBACK_PAGE, HUB_HOSTS.has(hostOf(req)));

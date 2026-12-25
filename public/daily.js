@@ -14,12 +14,13 @@
       try {
         const res = await fetch('/api/email/subscribe', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, website: form.elements.website.value, openedAt: opened, turnstile: form.querySelector('[name="cf-turnstile-response"]')?.value || '' }),
+          body: JSON.stringify({ email, time: form.elements.time?.value || '', website: form.elements.website.value, openedAt: opened, turnstile: form.querySelector('[name="cf-turnstile-response"]')?.value || '' }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok) throw new Error(data.error || "That didn't go through. Please try again in a minute.");
         form.querySelector('.daily-row').hidden = true;
         form.querySelector('.daily-note').hidden = true;
+        if (form.querySelector('.daily-time')) form.querySelector('.daily-time').hidden = true;
         form.querySelector('.daily-done').hidden = false;
         window.umami?.track?.('daily-signup');
       } catch (x) {

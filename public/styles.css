@@ -1262,6 +1262,12 @@ main.legal ~ .foot { max-width: 780px; }
 .daily-error { color: var(--rust); font-weight: 600; margin: 0; }
 .daily-error:empty { display: none; }
 .daily-note, .daily-done { margin: 0; font-size: 13px; }
+/* Delivery time (sign-up box, Settings, "Change time" page) */
+.daily-time { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink-2); }
+.daily-time[hidden] { display: none; }
+.daily-time select, .daily-time-row select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); }
+.time-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.time-pick button { padding: 11px 18px; font-size: 15px; }
 main.daily form[method=post] { margin: 18px 0; }
 main.daily form[method=post] .push-btn { padding: 11px 20px; font-size: 15px; }
 

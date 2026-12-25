@@ -92,7 +92,7 @@ test('double opt-in, then the daily send, then one-click unsubscribe', async () 
   // Pending people get nothing.
   assert.deepEqual(await nl.sendDaily(town), { sent: 0, failed: 0, skipped: 'no subscribers' });
   const token = tokenFrom(sender.sent[0], '/email/confirm');
-  // Default send time is 7:30: at 6:40 nothing goes yet.
+  // New sign-ups start on 7 AM: at 6:40 nothing goes yet.
   await nl.tick();
   assert.equal(sender.sent.length, 1);
   tick(3600e3); // 7:40 AM in Denver
@@ -106,7 +106,8 @@ test('double opt-in, then the daily send, then one-click unsubscribe', async () 
   assert.equal(daily.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
   const unsub = tokenFrom(daily, '/email/unsubscribe');
   assert.ok(daily.headers['List-Unsubscribe'].includes(encodeURIComponent(unsub)));
-  assert.equal(db.getMeta('newsletter_last:telluride'), '2026-12-03');
+  assert.equal(db.getMeta('newsletter_last:telluride@07:00'), '2026-12-03');
+  assert.match(daily.text, /Arrives at 7 AM each morning\. Change time: https:\/\/telluride\.thetown\.buzz\/email\/time\?t=/);
   // Not twice in one day.
   const n = sender.sent.length;
   tick(60e3);
@@ -118,6 +119,50 @@ test('double opt-in, then the daily send, then one-click unsubscribe', async () 
   tick(20 * 60e3);
   await nl.subscribe(town, { email: 'a@b.co' }, '1.1.1.1');
   assert.equal(nl.confirm(token), null);
+});
+
+test('each subscriber gets it at the time they picked (5, 6, 7 or 8 AM), once a day', async () => {
+  const at = Date.parse('2026-12-03T11:50:00Z'); // 4:50 AM in Denver
+  const { db, sender, nl, tick } = setup({ now: at });
+  const join = async (email, time) => {
+    await nl.subscribe(town, { email, time });
+    nl.confirm(tokenFrom(sender.sent.at(-1), '/email/confirm'));
+  };
+  await join('five@b.co', '05:00');
+  await join('eight@b.co', '08:00');
+  await join('odd@b.co', '05:30'); // not a choice: falls back to 7 AM
+  db.raw.prepare("INSERT INTO email_subs (email, town_id, status, created_at, confirmed_at) VALUES ('old@b.co', 'telluride', 'active', 1, 1)").run(); // signed up before picking: town time (7:30)
+  const dailies = () => sender.sent.filter((m) => m.kind === 'batch').map((m) => m.to).sort();
+  let clock = at; // mirrors setup's clock
+  const at_ = async (hm) => { // run the clock minute by minute to this Denver time (UTC-7)
+    const [h, m] = hm.split(':').map(Number);
+    const target = Date.parse(`2026-12-03T${String(h + 7).padStart(2, '0')}:${String(m).padStart(2, '0')}:00Z`);
+    while (clock < target) { tick(60e3); clock += 60e3; await nl.tick(); }
+  };
+  await at_('05:01');
+  assert.deepEqual(dailies(), ['five@b.co']);
+  await at_('07:05');
+  assert.deepEqual(dailies(), ['five@b.co', 'odd@b.co']);
+  await at_('07:35');
+  assert.deepEqual(dailies(), ['five@b.co', 'odd@b.co', 'old@b.co']);
+  // Moving to a later time after today's email went: nothing more today.
+  const five = sender.sent.filter((m) => m.kind === 'batch').find((m) => m.to === 'five@b.co');
+  const t5 = tokenFrom(five, '/email/time');
+  assert.match(five.text, /Arrives at 5 AM each morning/);
+  assert.equal(nl.peek(t5, 'unsub').time, '05:00');
+  assert.ok(nl.setTime(t5, '09:00').error);
+  assert.equal(nl.setTime(t5, '08:00').time, '08:00');
+  assert.equal(nl.setTime('1.nopenopenopenopenopenopenopenope', '08:00'), null);
+  await at_('08:05');
+  assert.deepEqual(dailies(), ['eight@b.co', 'five@b.co', 'odd@b.co', 'old@b.co']);
+  const st = nl.adminState();
+  assert.deepEqual(st.towns[0].byTime, { '07:00': 1, '07:30': 1, '08:00': 2 });
+  assert.equal(st.subscribers.find((x) => x.email === 'old@b.co').picked, false);
+  assert.ok(st.sends.some((x) => x.time === '05:00'));
+  // The rest of the morning: nobody gets a second one.
+  const before = sender.sent.length;
+  await at_('10:00');
+  assert.equal(sender.sent.length, before);
 });
 
 test('drafts and switched-off towns take no sign-ups', async () => {

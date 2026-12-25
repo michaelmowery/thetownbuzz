@@ -908,6 +908,7 @@ function accountPrefsHtml() {
     </form>
     ${msg}`;
 }
+const DAILY_TIMES = ['05:00', '06:00', '07:00', '08:00']; // same as SEND_TIMES in src/newsletter.js
 // The Daily Buzz for this town: a switch when signed in (the address is already proven),
 // otherwise a link to the sign-up page with its confirm email.
 function dailyPrefsHtml() {
@@ -918,8 +919,12 @@ function dailyPrefsHtml() {
     const on = a.daily === 'active';
     const note = a.daily === 'blocked' ? "Our emails to this address didn't get through, so we stopped. Email feedback@thetown.buzz to turn it back on."
       : on ? `Every morning to ${a.email}. Every email has a one-click unsubscribe.` : `A short morning email about ${town}: alerts, weather, roads, snow and today's events.`;
+    const label = (t) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12} AM`; };
+    const time = on ? `<label class="acct-row daily-time-row"><span>Arrives at<small>${esc(town)} time. Changes start with the next email.</small></span>
+      <select data-daily-time${acctUi.busy ? ' disabled' : ''}>${DAILY_TIMES.map((t) => `<option value="${t}"${t === a.dailyTime ? ' selected' : ''}>${label(t)}</option>`).join('')}
+      ${a.dailyTime && !DAILY_TIMES.includes(a.dailyTime) ? `<option value="" selected>${esc(a.dailyTime)}</option>` : ''}</select></label>` : '';
     return `<button class="toggle" role="switch" aria-checked="${on}" data-daily${acctUi.busy || a.daily === 'blocked' ? ' disabled' : ''}>
-      <span>Daily Buzz email<small>${esc(note)}</small></span><i class="switch" aria-hidden="true"></i></button>`;
+      <span>Daily Buzz email<small>${esc(note)}</small></span><i class="switch" aria-hidden="true"></i></button>${time}`;
   }
   return `<div class="acct-row"><span>Daily Buzz email<small>A short morning email about ${esc(town)}. Sign in above to turn it on with one tap.</small></span>
     <a class="res-btn" href="/daily">Sign up</a></div>`;
@@ -1137,6 +1142,10 @@ window.addEventListener('buzz-account', drawMe);
 drawMe();
 $('#prefs-link').addEventListener('click', (e) => { e.preventDefault(); openPanel('prefs'); });
 panel.addEventListener('cancel', (e) => { e.preventDefault(); closePanel(); }); // Esc
+panel.addEventListener('change', (e) => {
+  const sel = e.target.closest('[data-daily-time]');
+  if (sel && A() && sel.value) accountAction(() => A().setDaily(true, sel.value), 'Delivery time saved.');
+});
 panel.addEventListener('click', (e) => {
   if (e.target === panel) return closePanel(); // tap on the backdrop
   const f = e.target.closest('[data-filter]');
