@@ -84,7 +84,7 @@
     loadedAt = Date.now();
     let d;
     try { d = await api('/api/account'); } catch { acct.loaded = true; emit(); return; }
-    Object.assign(acct, { open: !!d.open, signedIn: !!d.signedIn, email: d.email || '', devices: d.devices || [], loaded: true, dailyOpen: !!d.dailyOpen, daily: d.daily || null, admin: d.admin || null });
+    Object.assign(acct, { open: !!d.open, signedIn: !!d.signedIn, email: d.email || '', devices: d.devices || [], loaded: true, dailyOpen: !!d.dailyOpen, daily: d.daily || null, dailyTime: d.dailyTime || null, admin: d.admin || null });
     if (!d.signedIn) {
       if (loadState().uid) saveState({ uid: '', seen: {} }); // signed out elsewhere: next sign-in merges again
       emit();
@@ -162,9 +162,10 @@
       window.umami?.track?.('account-signin');
     },
     /** The Daily Buzz for this town, on or off (signed in only). */
-    async setDaily(on) {
-      const r = await api('/api/account/daily', { on });
+    async setDaily(on, time = null) {
+      const r = await api('/api/account/daily', { on, ...(time ? { time } : {}) });
       acct.daily = r.daily;
+      acct.dailyTime = r.dailyTime || acct.dailyTime;
       emit();
       if (on) window.umami?.track?.('daily-signup', { via: 'settings' });
     },

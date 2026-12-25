@@ -281,6 +281,8 @@ function migrate(db) {
   add('source_status', 'failing_since', 'INTEGER');
   add('source_status', 'last_items', 'INTEGER');
   add('email_subs', 'confirm_count', 'INTEGER NOT NULL DEFAULT 0'); // confirm emails sent to this address (abuse cap)
+  add('email_subs', 'send_time', 'TEXT'); // HH:MM the person picked (5, 6, 7 or 8 AM town time); NULL = the town's send time
+  add('email_sends', 'send_time', 'TEXT'); // which delivery time a daily send was for
   add('resources', 'tags', 'TEXT');
   // Sponsored listings: dates are yyyy-mm-dd in the town's time zone, both inclusive.
   add('resources', 'sponsor_from', 'TEXT');

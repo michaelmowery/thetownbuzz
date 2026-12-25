@@ -2235,15 +2235,17 @@ async function emailPage(query = '') {
     d.webhook ? null : h('p', { class: 'muted small' }, 'RESEND_WEBHOOK_SECRET is not set, so bounces and spam complaints are only handled by Resend itself (it stops delivering to them) and this list won’t show them.'),
     h('label', { class: 'row' }, 'Send tests to ', testTo));
 
+  const hourLabel = (hm) => { const [hh, mm] = String(hm || '').split(':').map(Number); return Number.isFinite(hh) ? `${hh % 12 || 12}${mm ? `:${String(mm).padStart(2, '0')}` : ''} ${hh < 12 ? 'AM' : 'PM'}` : ''; };
   const townRow = (t) => {
     const c = t.counts || {};
+    const split = Object.entries(t.byTime || {}).sort(([a], [b]) => a.localeCompare(b)).map(([k, n]) => `${hourLabel(k)}: ${n}`).join(' · ');
     const time = h('input', { type: 'time', value: t.time, step: 300, 'aria-label': `Send time for ${t.name}`, onchange: (e) => save(t.id, { time: e.target.value }) });
     return h('tr', {},
       h('td', {}, h('strong', {}, townLabel(t)), t.status === 'draft' ? h('span', { class: 'pill draft' }, 'Draft') : null,
         h('div', { class: 'muted small' }, t.status === 'draft' ? 'Drafts never send or show the sign-up box.' : t.open ? 'Sign-up box is on the site.' : !t.on ? 'Off: no sign-up box, nothing sent.' : 'Sign-up box appears once Resend is set up.')),
       h('td', {}, h('label', { class: 'row' }, h('input', { type: 'checkbox', checked: t.on, onchange: (e) => save(t.id, { on: e.target.checked }) }), t.on ? 'On' : 'Off')),
       h('td', {}, time, h('div', { class: 'muted small' }, t.tz.replace('America/', '').replace('_', ' '))),
-      h('td', {}, String(c.active || 0), c.pending ? h('div', { class: 'muted small' }, `${c.pending} waiting to confirm`) : null),
+      h('td', {}, String(c.active || 0), split ? h('div', { class: 'muted small' }, split) : null, c.pending ? h('div', { class: 'muted small' }, `${c.pending} waiting to confirm`) : null),
       h('td', { class: 'small' }, t.lastSent ? `${when(t.lastSent)}` : 'Not yet'),
       h('td', {}, h('div', { class: 'row' },
         h('a', { class: 'button secondary small', href: `/api/admin/email/preview?town=${encodeURIComponent(t.id)}`, target: '_blank', rel: 'noopener' }, 'Preview'),
@@ -2260,9 +2262,9 @@ async function emailPage(query = '') {
   };
   const townsCard = h('div', { class: 'card' },
     h('h2', {}, 'Towns'),
-    h('p', { class: 'muted small' }, 'Each town’s email goes once a day at its send time, in the town’s own time zone.'),
+    h('p', { class: 'muted small' }, 'Each subscriber picks when their email arrives: 5, 6, 7 or 8 AM in the town’s own time zone (new sign-ups start on 7 AM). Default time is for people who signed up before they could pick, and for the Facebook post. Subscribers shows how many get it at each time.'),
     h('div', { class: 'table-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ...['Town', 'Email', 'Send time', 'Subscribers', 'Last sent', ''].map((x) => h('th', {}, x)))),
+      h('thead', {}, h('tr', {}, ...['Town', 'Email', 'Default time', 'Subscribers', 'Last sent', ''].map((x) => h('th', {}, x)))),
       h('tbody', {}, ...d.towns.filter((t) => t.status !== 'draft').concat(d.towns.filter((t) => t.status === 'draft')).map(townRow)))));
 
   // Facebook: the same Buzz as a short post on each town's Page (src/facebook.js).
@@ -2310,7 +2312,7 @@ async function emailPage(query = '') {
       h('thead', {}, h('tr', {}, ...['When', 'Town', 'Kind', 'Subject', 'Sent', 'Problems'].map((x) => h('th', {}, x)))),
       h('tbody', {}, ...d.sends.map((s) => h('tr', {},
         h('td', { class: 'small' }, when(s.at)), h('td', {}, byId[s.town]?.name || s.town), h('td', {}, s.kind === 'test' ? 'Test' : s.kind === 'facebook' ? 'Facebook' : 'Daily'),
-        h('td', { class: 'small' }, s.subject || '—'), h('td', {}, String(s.sent)),
+        h('td', { class: 'small' }, s.subject || '—', s.time ? h('div', { class: 'muted' }, `${hourLabel(s.time)} batch`) : null), h('td', {}, String(s.sent)),
         h('td', { class: s.error ? 'error small' : 'small' }, s.failed ? `${s.failed} failed. ` : '', s.error || '')))))) : h('p', { class: 'muted' }, 'Nothing sent yet.'));
 
   const shown = d.subscribers.filter((s) => filter === 'all' || (filter === 'ended' ? !['active', 'pending'].includes(s.status) : s.status === filter));
@@ -2318,9 +2320,10 @@ async function emailPage(query = '') {
   const subs = h('div', { class: 'card' }, h('h2', {}, 'Sign-ups'),
     h('nav', { class: 'town-tabs' }, tab('active', 'Subscribed'), tab('pending', 'Waiting to confirm'), tab('ended', 'Ended'), tab('all', 'All')),
     shown.length ? h('div', { class: 'table-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, ...['Email', 'Town', 'Status', 'Since', 'Last email', ''].map((x) => h('th', {}, x)))),
+      h('thead', {}, h('tr', {}, ...['Email', 'Town', 'Status', 'Time', 'Since', 'Last email', ''].map((x) => h('th', {}, x)))),
       h('tbody', {}, ...shown.map((s) => h('tr', {},
         h('td', {}, s.email), h('td', {}, byId[s.town]?.name || s.town), h('td', {}, SUB_STATUS[s.status] || s.status),
+        h('td', { class: 'small' }, hourLabel(s.time), s.picked ? null : h('div', { class: 'muted' }, 'default')),
         h('td', { class: 'small' }, when(s.confirmedAt || s.createdAt)), h('td', { class: 'small' }, s.lastSent ? when(s.lastSent) : '—'),
         h('td', {}, h('button', { type: 'button', class: 'danger small', onclick: async () => {
           if (!confirm(`Delete ${s.email} from the list for good? They won't get emails, and can sign up again.`)) return;

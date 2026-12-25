@@ -160,11 +160,13 @@ test('Daily Buzz switch for signed-in visitors: on at once, off, and bounced sta
   const sender = { ...createLogSender({ log: quiet }), live: true };
   const nl = createNewsletter({ db, sender, log: quiet, getTowns: () => [town], getData: () => ({}) });
   assert.equal(nl.statusFor('a@b.co', 'telluride'), 'off');
-  assert.deepEqual(nl.setForMember(town, 'A@b.co', true), { status: 'active' });
+  assert.deepEqual(nl.setForMember(town, 'A@b.co', true), { status: 'active', time: '07:00' });
   assert.equal(nl.statusFor('a@b.co', 'telluride'), 'active');
   assert.equal(sender.sent.length, 0, 'no confirm email: the sign-in proved the address');
-  assert.deepEqual(nl.setForMember(town, 'a@b.co', false), { status: 'off' });
-  assert.deepEqual(nl.setForMember(town, 'a@b.co', true), { status: 'active' });
+  assert.deepEqual(nl.setForMember(town, 'a@b.co', false), { status: 'off', time: '07:00' });
+  assert.deepEqual(nl.setForMember(town, 'a@b.co', true, '05:00'), { status: 'active', time: '05:00' });
+  assert.deepEqual(nl.setForMember(town, 'a@b.co', true), { status: 'active', time: '05:00' }, 'no time given: keeps their pick');
+  assert.ok(nl.setForMember(town, 'a@b.co', true, '05:30').error, 'only 5, 6, 7 or 8 AM');
   db.raw.prepare("UPDATE email_subs SET status = 'bounced'").run();
   assert.equal(nl.statusFor('a@b.co', 'telluride'), 'blocked');
   assert.ok(nl.setForMember(town, 'a@b.co', true).error);

@@ -22,6 +22,17 @@ import { TOWN_THEMES, townTheme, townUrl } from './brand.js';
 import { verifyWebhook } from './resend.js';
 
 export const DEFAULT_TIME = '07:30';
+/** The delivery times a subscriber can pick (town time). Michael, 2026-12-25. */
+export const SEND_TIMES = ['05:00', '06:00', '07:00', '08:00'];
+export const PICK_DEFAULT = '07:00';         // what the sign-up box starts on
+export const validPick = (s) => SEND_TIMES.includes(String(s || ''));
+/** "07:00" -> "7 AM", "07:30" -> "7:30 AM". */
+export function timeLabel(hm) {
+  const [h, m] = String(hm || '').split(':').map(Number);
+  if (!Number.isFinite(h)) return '';
+  const h12 = h % 12 || 12;
+  return `${h12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
+}
 const OLD_DEFAULT = '06:30';                 // towns saved with the old default move to the new one (once)
 const MOVED_KEY = 'newsletter_time_0730';
 export const SEND_WINDOW_MIN = 180;       // send no later than this after the send time
@@ -39,7 +50,7 @@ const CONFIRM_DAY_KEY = 'newsletter_confirms_day'; // meta: { day, n } (UTC day)
 const MIN_FILL_MS = 1500;
 const SETTINGS_KEY = 'newsletter_towns';   // meta: { [townId]: { on, time } }
 const SECRET_KEY = 'newsletter_secret';
-const LAST_KEY = (id) => `newsletter_last:${id}`;
+const LAST_KEY = (id, time) => `newsletter_last:${id}@${time}`; // local day the town's batch for that time went
 export const EMAIL_RE = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[a-z]{2,}$/i;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -172,6 +183,10 @@ function emailHeader(color, logo, kicker) {
 }
 
 const UNSUB = '%%UNSUBSCRIBE_URL%%'; // replaced per person at send time
+const TIME_URL = '%%TIME_URL%%';      // "Change time" page, per person
+const TIME_NOW = '%%SEND_TIME%%';     // the person's delivery time, e.g. "7 AM"
+/** Fill in one person's links. */
+const personal = (s, { unsub, timeUrl, time }) => s.replaceAll(UNSUB, unsub).replaceAll(TIME_URL, timeUrl).replaceAll(TIME_NOW, time);
 
 /** HTML and plain text for one day's email. The footer's unsubscribe link is filled per person. */
 export function renderDigest(c, { postalAddress = '' } = {}) {
@@ -249,12 +264,13 @@ ${(() => {
 <tr><td style="padding:16px 24px 22px;font:12px/1.5 ${SANS};color:#6b7781;background:#faf7f1;border-top:1px solid #ece4d4">
   You're getting this because you signed up for the Daily Buzz for ${esc(c.townName)} at ${a(`${c.url}/`, c.url.replace(/^https?:\/\//, ''), 'color:#6b7781')}.
   Not for emergencies: call 911. Every item links to its source.<br>
+  Arrives at ${TIME_NOW} each morning · <a href="${TIME_URL}" style="color:#6b7781">Change time</a><br>
   <a href="${UNSUB}" style="color:#6b7781">Unsubscribe</a> · <a href="${esc(c.url)}/privacy" style="color:#6b7781">Privacy</a><br>
   ${esc(address)}
 </td></tr>
 </table></td></tr></table></body></html>`;
   text.push(`Live updates: ${c.url}/`, '', `Enjoying the Buzz? Send it to a friend. They can sign up at ${c.url}/daily`, '', `You're getting this because you signed up for the Daily Buzz for ${c.townName}. Not for emergencies: call 911.`,
-    `Unsubscribe: ${UNSUB}`, address);
+    `Arrives at ${TIME_NOW} each morning. Change time: ${TIME_URL}`, `Unsubscribe: ${UNSUB}`, address);
   return { subject: digestSubject(c), html, text: text.filter((x, i, all) => !(x === '' && all[i - 1] === '')).join('\n') };
 }
 
@@ -375,6 +391,7 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
     if (!c.ok) return c.silent ? { ok: true } : { ok: false, status: 400, error: c.error };
     if (!(await turnstileOk(body.turnstile, ip))) return { ok: false, status: 400, error: "We couldn't check that you're a person. Please reload the page and try again." };
     const n = clock();
+    const pick = validPick(body.time) ? body.time : PICK_DEFAULT;
     let r = raw.prepare('SELECT * FROM email_subs WHERE email = ? AND town_id = ?').get(c.email, town.id);
     if (r && (r.status === 'active' || r.status === 'bounced' || r.status === 'complained')) return { ok: true };
     if (r && r.status === 'pending' && r.confirm_sent && n - r.confirm_sent < RESEND_CONFIRM_MS) return { ok: true };
@@ -384,11 +401,13 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
     }
     if (r && r.status === 'pending' && r.confirm_count >= CONFIRMS_PER_ADDRESS) return { ok: true }; // looks like someone else's address
     if (!r) {
-      const id = Number(raw.prepare('INSERT INTO email_subs (email, town_id, status, created_at) VALUES (?, ?, ?, ?)').run(c.email, town.id, 'pending', n).lastInsertRowid);
+      const id = Number(raw.prepare('INSERT INTO email_subs (email, town_id, status, created_at, send_time) VALUES (?, ?, ?, ?, ?)').run(c.email, town.id, 'pending', n, pick).lastInsertRowid);
       r = row(id);
     } else if (r.status === 'unsubscribed') {
-      raw.prepare("UPDATE email_subs SET status = 'pending', created_at = ?, confirmed_at = NULL, ended_at = NULL, confirm_count = 0 WHERE id = ?").run(n, r.id);
+      raw.prepare("UPDATE email_subs SET status = 'pending', created_at = ?, confirmed_at = NULL, ended_at = NULL, confirm_count = 0, send_time = ? WHERE id = ?").run(n, pick, r.id);
       r = row(r.id);
+    } else {
+      raw.prepare('UPDATE email_subs SET send_time = ? WHERE id = ?').run(pick, r.id); // still pending: the latest pick wins
     }
     try {
       await sendConfirm(town, r);
@@ -404,14 +423,28 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
   function peek(token, kind) {
     const r = fromToken(token, kind);
     if (!r) return null;
-    return { email: r.email, town: townById(r.town_id), status: r.status };
+    return { email: r.email, town: townById(r.town_id), status: r.status, time: timeOf(r) };
   }
+  /** The person's delivery time: their pick, or the town's send time. */
+  const timeOf = (r) => r.send_time || settingsFor(r.town_id).time;
+  /** "Change time" link from the email (same signed token as unsubscribe). */
+  function setTime(token, time) {
+    const r = fromToken(token, 'unsub');
+    if (!r) return null;
+    if (!validPick(time)) return { email: r.email, town: townById(r.town_id), status: r.status, time: timeOf(r), error: 'Pick one of the times.' };
+    if (r.status === 'active' || r.status === 'pending') {
+      raw.prepare('UPDATE email_subs SET send_time = ? WHERE id = ?').run(time, r.id);
+      log.info?.(`newsletter: time changed to ${time} for ${r.town_id}`);
+    }
+    return { email: r.email, town: townById(r.town_id), status: r.status, time };
+  }
+  const timeLink = (town, r) => linkFor(town, '/email/time', unsubToken(r));
   function confirm(token) {
     const r = fromToken(token, 'confirm');
     if (!r) return null;
     if (r.status === 'pending') raw.prepare("UPDATE email_subs SET status = 'active', confirmed_at = ? WHERE id = ?").run(clock(), r.id);
     if (r.status === 'pending') log.info?.(`newsletter: confirmed for ${r.town_id}`);
-    return { email: r.email, town: townById(r.town_id), status: r.status === 'pending' ? 'active' : r.status };
+    return { email: r.email, town: townById(r.town_id), status: r.status === 'pending' ? 'active' : r.status, time: timeOf(r) };
   }
   function unsubscribe(token) {
     const r = fromToken(token, 'unsub');
@@ -448,9 +481,9 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
     return { status: 200 };
   }
 
-  const record = (townId, kind, day, subject, sent, failed, error = null) =>
-    raw.prepare('INSERT INTO email_sends (town_id, kind, day, subject, sent, failed, error, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(townId, kind, day, subject, sent, failed, error, clock());
+  const record = (townId, kind, day, subject, sent, failed, error = null, time = null) =>
+    raw.prepare('INSERT INTO email_sends (town_id, kind, day, subject, sent, failed, error, at, send_time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(townId, kind, day, subject, sent, failed, error, clock(), time);
 
   /** Today's email for a town, or null when there is nothing to say. */
   function build(town) {
@@ -458,29 +491,43 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
     return c ? renderDigest(c, { postalAddress: postalAddress() }) : null;
   }
 
-  /** Send today's email to everyone confirmed for this town. */
-  async function sendDaily(town) {
-    const day = localDate(town.timezone || 'America/Denver', clock());
+  /** Confirmed subscribers of a town whose delivery time is `time` (all of them when null). */
+  function subsAt(town, time = null) {
+    const all = raw.prepare("SELECT * FROM email_subs WHERE town_id = ? AND status = 'active' ORDER BY id").all(town.id);
+    return time ? all.filter((r) => timeOf(r) === time) : all;
+  }
+  /** The delivery times this town has subscribers for, earliest first. */
+  const timesFor = (town) => [...new Set(subsAt(town).map(timeOf))].sort();
+
+  /**
+   * Send today's email to the town's confirmed subscribers at one delivery time (everyone
+   * when time is null). Someone who already got today's email (they moved to a later time
+   * after it went) is skipped.
+   */
+  async function sendDaily(town, time = null) {
+    const tz = town.timezone || 'America/Denver';
+    const day = localDate(tz, clock());
     if (!postalAddress()) {
-      record(town.id, 'daily', day, '', 0, 0, 'Not sent: EMAIL_POSTAL_ADDRESS is missing from .env (the law needs a mailing address in every newsletter).');
+      record(town.id, 'daily', day, '', 0, 0, 'Not sent: EMAIL_POSTAL_ADDRESS is missing from .env (the law needs a mailing address in every newsletter).', time);
       log.warn?.(`newsletter: ${town.id} not sent, EMAIL_POSTAL_ADDRESS is not set`);
       return { sent: 0, failed: 0, skipped: 'no postal address' };
     }
-    const subs = raw.prepare("SELECT * FROM email_subs WHERE town_id = ? AND status = 'active' ORDER BY id").all(town.id);
+    const subs = subsAt(town, time).filter((r) => !r.last_sent || localDate(tz, r.last_sent) !== day);
     if (!subs.length) return { sent: 0, failed: 0, skipped: 'no subscribers' };
     const mail = build(town);
-    if (!mail) { record(town.id, 'daily', day, '', 0, 0, 'Not sent: nothing to report today.'); return { sent: 0, failed: 0, skipped: 'empty' }; }
+    if (!mail) { record(town.id, 'daily', day, '', 0, 0, 'Not sent: nothing to report today.', time); return { sent: 0, failed: 0, skipped: 'empty' }; }
     const messages = subs.map((r) => {
       const unsub = linkFor(town, '/email/unsubscribe', unsubToken(r));
+      const links = { unsub, timeUrl: timeLink(town, r), time: timeLabel(timeOf(r)) };
       return {
-        to: r.email, subject: mail.subject, html: mail.html.replaceAll(UNSUB, unsub), text: mail.text.replaceAll(UNSUB, unsub),
+        to: r.email, subject: mail.subject, html: personal(mail.html, links), text: personal(mail.text, links),
         from: `"${siteOf(town).replace(/"/g, '')}" <${sender.from}>`,
         tag: 'daily', metadata: { town: town.id },
         headers: { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
       };
     });
-    // Same town and day = same key, so a retry after a crash can't double-send through Resend.
-    const results = await sender.sendBatch(messages, { key: `daily:${town.id}:${day}` });
+    // Same town, day and time = same key, so a retry after a crash can't double-send through Resend.
+    const results = await sender.sendBatch(messages, { key: `daily:${town.id}:${day}${time ? `:${time}` : ''}` });
     let sent = 0, failed = 0;
     const errors = new Set();
     const n = clock();
@@ -489,8 +536,8 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
       failed++;
       errors.add(x.error);
     });
-    record(town.id, 'daily', day, mail.subject, sent, failed, errors.size ? [...errors].slice(0, 3).join('; ') : null);
-    log.info?.(`newsletter: ${town.id} daily sent to ${sent}${failed ? `, ${failed} failed` : ''}`);
+    record(town.id, 'daily', day, mail.subject, sent, failed, errors.size ? [...errors].slice(0, 3).join('; ') : null, time);
+    log.info?.(`newsletter: ${town.id} daily${time ? ` (${time})` : ''} sent to ${sent}${failed ? `, ${failed} failed` : ''}`);
     return { sent, failed };
   }
 
@@ -501,7 +548,8 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
     const mail = build(town);
     if (!mail) throw new Error('There is nothing to put in the email yet (no weather, alerts, roads, events or stories).');
     const unsub = `${townUrl(town).replace(/\/$/, '')}/email/unsubscribe?t=test`;
-    const [r] = await sender.sendBatch([{ to: email, subject: `[Test] ${mail.subject}`, html: mail.html.replaceAll(UNSUB, unsub), text: mail.text.replaceAll(UNSUB, unsub),
+    const links = { unsub, timeUrl: unsub, time: timeLabel(settingsFor(town.id).time) };
+    const [r] = await sender.sendBatch([{ to: email, subject: `[Test] ${mail.subject}`, html: personal(mail.html, links), text: personal(mail.text, links),
       from: `"${siteOf(town).replace(/"/g, '')}" <${sender.from}>`, tag: 'test', metadata: { town: town.id } }]);
     record(town.id, 'test', localDate(town.timezone || 'America/Denver', clock()), `[Test] ${mail.subject}`, r.ok ? 1 : 0, r.ok ? 0 : 1, r.ok ? null : r.error);
     if (!r.ok) throw new Error(r.error);
@@ -511,7 +559,8 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
   /** The preview the admin opens in a new tab (unsubscribe link goes nowhere). */
   function preview(town) {
     const mail = build(town);
-    return mail ? { subject: mail.subject, html: mail.html.replaceAll(UNSUB, '#'), text: mail.text.replaceAll(UNSUB, '(link)') } : null;
+    const links = { unsub: '#', timeUrl: '#', time: timeLabel(settingsFor(town.id).time) };
+    return mail ? { subject: mail.subject, html: personal(mail.html, links), text: personal(mail.text, { ...links, unsub: '(link)', timeUrl: '(link)' }) } : null;
   }
 
   // Every minute: send what's due, and clear out sign-ups nobody confirmed.
@@ -523,12 +572,14 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
       raw.prepare("DELETE FROM email_subs WHERE status = 'pending' AND created_at < ?").run(clock() - PENDING_DAYS * 86400e3);
       for (const town of getTowns()) {
         if (!openFor(town)) continue;
-        const s = settingsFor(town.id);
         const tz = town.timezone || 'America/Denver';
-        if (!isDue({ tz, time: s.time, lastDay: db.getMeta(LAST_KEY(town.id)), now: clock() })) continue;
-        // Marked before sending: after a crash mid-send, missing a day beats sending twice.
-        db.setMeta(LAST_KEY(town.id), localDate(tz, clock()));
-        try { await sendDaily(town); } catch (e) { log.warn?.(`newsletter: ${town.id} send failed: ${e.message}`); record(town.id, 'daily', localDate(tz, clock()), '', 0, 0, e.message); }
+        // One batch per delivery time people picked (5, 6, 7, 8 AM, or the town's time).
+        for (const time of timesFor(town)) {
+          if (!isDue({ tz, time, lastDay: db.getMeta(LAST_KEY(town.id, time)), now: clock() })) continue;
+          // Marked before sending: after a crash mid-send, missing a day beats sending twice.
+          db.setMeta(LAST_KEY(town.id, time), localDate(tz, clock()));
+          try { await sendDaily(town, time); } catch (e) { log.warn?.(`newsletter: ${town.id} ${time} send failed: ${e.message}`); record(town.id, 'daily', localDate(tz, clock()), '', 0, 0, e.message, time); }
+        }
       }
     } finally { busy = false; }
   }
@@ -542,6 +593,11 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
     for (const r of raw.prepare('SELECT town_id, status, COUNT(*) AS n FROM email_subs GROUP BY town_id, status').all()) {
       (counts[r.town_id] ||= {})[r.status] = r.n;
     }
+    const byTime = {};
+    for (const r of raw.prepare("SELECT town_id, send_time, COUNT(*) AS n FROM email_subs WHERE status = 'active' GROUP BY town_id, send_time").all()) {
+      const k = r.send_time || settingsFor(r.town_id).time;
+      (byTime[r.town_id] ||= {})[k] = (byTime[r.town_id][k] || 0) + r.n;
+    }
     const lastSend = {};
     for (const r of raw.prepare("SELECT town_id, MAX(at) AS at FROM email_sends WHERE kind = 'daily' AND sent > 0 GROUP BY town_id").all()) lastSend[r.town_id] = r.at;
     return {
@@ -553,12 +609,12 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
       towns: getTowns().map((t) => {
         const s = settingsFor(t.id);
         return { id: t.id, name: t.name, state: t.state || '', status: t.status, url: townUrl(t), tz: t.timezone || 'America/Denver',
-          on: s.on, time: s.time, open: openFor(t), counts: counts[t.id] || {}, lastSent: lastSend[t.id] || null };
+          on: s.on, time: s.time, open: openFor(t), counts: counts[t.id] || {}, byTime: byTime[t.id] || {}, lastSent: lastSend[t.id] || null };
       }),
       sends: raw.prepare('SELECT * FROM email_sends ORDER BY at DESC LIMIT 30').all()
-        .map((r) => ({ town: r.town_id, kind: r.kind, day: r.day, subject: r.subject, sent: r.sent, failed: r.failed, error: r.error, at: r.at })),
+        .map((r) => ({ town: r.town_id, kind: r.kind, day: r.day, time: r.send_time || null, subject: r.subject, sent: r.sent, failed: r.failed, error: r.error, at: r.at })),
       subscribers: raw.prepare('SELECT * FROM email_subs ORDER BY created_at DESC LIMIT 1000').all()
-        .map((r) => ({ id: r.id, email: r.email, town: r.town_id, status: r.status, createdAt: r.created_at, confirmedAt: r.confirmed_at, endedAt: r.ended_at, lastSent: r.last_sent })),
+        .map((r) => ({ id: r.id, email: r.email, town: r.town_id, status: r.status, time: timeOf(r), picked: !!r.send_time, createdAt: r.created_at, confirmedAt: r.confirmed_at, endedAt: r.ended_at, lastSent: r.last_sent })),
     };
   }
   function saveTown(id, { on, time }) {
@@ -580,10 +636,19 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
     if (!r || r.status === 'unsubscribed') return 'off';
     return r.status === 'bounced' || r.status === 'complained' ? 'blocked' : r.status;
   }
-  /** Turn a town's Daily Buzz on or off for a signed-in visitor. Returns the new status or { error }. */
-  function setForMember(town, email, on) {
+  /** A signed-in visitor's delivery time for a town (their pick, or the town's time). */
+  function timeForMember(email, townId) {
+    const r = raw.prepare('SELECT * FROM email_subs WHERE email = ? AND town_id = ?').get(String(email || '').toLowerCase(), townId);
+    return r ? timeOf(r) : PICK_DEFAULT;
+  }
+  /**
+   * Turn a town's Daily Buzz on or off for a signed-in visitor, and/or set their delivery
+   * time (one of SEND_TIMES). Returns { status, time } or { error }.
+   */
+  function setForMember(town, email, on, time = null) {
     const e = String(email || '').trim().toLowerCase();
     if (!e) return { error: 'Sign in first' };
+    if (time != null && !validPick(time)) return { error: 'Pick one of the times.' };
     const now0 = clock();
     const r = raw.prepare('SELECT * FROM email_subs WHERE email = ? AND town_id = ?').get(e, town.id);
     if (!on) {
@@ -591,16 +656,20 @@ export function createNewsletter({ db, sender, getTowns, env = process.env, log 
         raw.prepare("UPDATE email_subs SET status = 'unsubscribed', ended_at = ? WHERE id = ?").run(now0, r.id);
         log.info?.(`newsletter: turned off in Settings for ${town.id}`);
       }
-      return { status: statusFor(e, town.id) };
+      return { status: statusFor(e, town.id), time: timeForMember(e, town.id) };
     }
     if (!openFor(town)) return { error: "This town's email isn't open yet." };
     if (r && (r.status === 'bounced' || r.status === 'complained')) return { error: "Our emails to this address didn't get through before, so we stopped sending. Email feedback@thetown.buzz and we'll turn it back on." };
-    if (!r) raw.prepare("INSERT INTO email_subs (email, town_id, status, created_at, confirmed_at) VALUES (?, ?, 'active', ?, ?)").run(e, town.id, now0, now0);
-    else if (r.status !== 'active') raw.prepare("UPDATE email_subs SET status = 'active', confirmed_at = ?, ended_at = NULL WHERE id = ?").run(now0, r.id);
-    log.info?.(`newsletter: turned on in Settings for ${town.id}`);
-    return { status: 'active' };
+    if (!r) raw.prepare("INSERT INTO email_subs (email, town_id, status, created_at, confirmed_at, send_time) VALUES (?, ?, 'active', ?, ?, ?)").run(e, town.id, now0, now0, time || PICK_DEFAULT);
+    else {
+      if (r.status !== 'active') raw.prepare("UPDATE email_subs SET status = 'active', confirmed_at = ?, ended_at = NULL WHERE id = ?").run(now0, r.id);
+      if (time) raw.prepare('UPDATE email_subs SET send_time = ? WHERE id = ?').run(time, r.id);
+    }
+    if (r?.status !== 'active') log.info?.(`newsletter: turned on in Settings for ${town.id}`);
+    else if (time) log.info?.(`newsletter: time set to ${time} in Settings for ${town.id}`);
+    return { status: 'active', time: timeForMember(e, town.id) };
   }
 
   const turnstileSiteKey = () => (turnstileOn() ? String(env.TURNSTILE_SITE_KEY) : '');
-  return { subscribe, peek, confirm, unsubscribe, webhook, sendDaily, sendTest, preview, tick, start, stop, openFor, adminState, saveTown, remove, settingsFor, turnstileSiteKey, statusFor, setForMember };
+  return { subscribe, peek, confirm, unsubscribe, setTime, timeForMember, webhook, sendDaily, sendTest, preview, tick, start, stop, openFor, adminState, saveTown, remove, settingsFor, turnstileSiteKey, statusFor, setForMember };
 }
